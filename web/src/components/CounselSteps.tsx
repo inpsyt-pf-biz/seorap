@@ -1,5 +1,4 @@
 import { Box, Button, ButtonBase, InputBase, LinearProgress, Stack, TextField, Typography } from '@mui/material'
-import { visuallyHidden } from '@mui/utils'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   type AnswerProblem, type Answers, type AvailabilityAnswer, type AvailabilityLabel, type FormDefinition, type FormField, type Provider,
@@ -26,6 +25,12 @@ type QStep = Exclude<Step, { key: 'start' } | { key: 'review' }>
 const ADVANCE_MS = 250
 // 생년월일은 만 나이를 읽을 틈을 두고 넘긴다
 const AGE_MS = 700
+// 화면에는 보이지 않고 화면 낭독기에만 읽히는 글 (예: 약관 줄의 "동의함").
+// @mui/utils 를 직접 가져오면 상담 어드민이 이 부품을 쓸 때 찾지 못한다(서랍 web 의 의존성이 아니다)
+const visuallyHidden = {
+  border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0,
+  position: 'absolute', whiteSpace: 'nowrap', width: '1px',
+} as const
 const isNote = (f: FormField) => f.type === 'section' || f.type === 'notice'
 // 시작 화면에 모으는 동의: 민감정보 동의는 그 질문 바로 앞에서 따로 묻는다
 const isStartConsent = (f: FormField) => f.type === 'consent' && f.consentKind !== 'sensitive'
