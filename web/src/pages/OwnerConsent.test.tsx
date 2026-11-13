@@ -2,7 +2,6 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { OWNER_CONSENT_VERSION } from '@core/consent.ts'
 import { t } from '@core/copy.ko.ts'
 import App from '../App'
 import EntryPage from './EntryPage'
@@ -15,14 +14,17 @@ afterEach(() => {
 
 // 서랍 이용 동의 (11-11): 최초 인증 화면의 필수 동의 1건, 화면은 늘지 않는다
 const TOKEN = 'A'.repeat(32)
-const V = OWNER_CONSENT_VERSION
+// 상담 어드민에서 게시한 판 (11-13). 화면은 서버가 준 제목·본문을 그대로 보여 준다
+const V = 3
+const TERMS = { version: V, title: '서랍 이용을 위한 개인정보 수집·이용 동의', body: '서랍 삭제를 요청하실 때까지 보관해요.\n고객센터로 연락하시면 구매하신 검사 코드를 따로 보내 드려요.' }
+const ROW = t('consent.owner.required', { title: TERMS.title })
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 const entryBody = (over: Record<string, unknown> = {}) => ({
   nameMasked: '신**당', phoneMasked: '010-****-4040', noticeBanner: null, hasPin: false, pinLocked: false,
-  consentNeeded: true, consentVersion: V, ...over,
+  consentNeeded: true, consent: TERMS, hasPrivacy: false, ...over,
 })
 const otpOk = () => json(200, { expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAt: new Date(Date.now() + 60_000).toISOString() })
-const needConsent = () => json(428, { error: { code: 'CONSENT_REQUIRED', extra: { version: V } } })
+const needConsent = () => json(428, { error: { code: 'CONSENT_REQUIRED', extra: { ...TERMS, hasPrivacy: false } } })
 
 function stubApi(routes: Record<string, (body: any) => Response>) {
   const calls: { path: string; body: any }[] = []
@@ -44,13 +46,13 @@ const openEntry = () => render(
     </Routes>
   </MemoryRouter>,
 )
-const sheet = () => screen.findByRole('dialog', { name: t('consent.owner.title') })
+const sheet = () => screen.findByRole('dialog', { name: TERMS.title })
 
 describe('입장 화면: 서랍 이용 동의', () => {
   it('동의가 필요한 서랍은 동의 줄과 "동의하고 인증번호 받기"가 보이고, 누르면 동의 판을 함께 보낸다', async () => {
     const calls = stubApi({ entry: () => json(200, entryBody()), 'otp/request': otpOk })
     openEntry()
-    expect(await screen.findByText(t('consent.owner.row'))).toBeTruthy()
+    expect(await screen.findByText(ROW)).toBeTruthy()
     expect(screen.queryByRole('button', { name: t('entry.button') })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: t('entry.button.consent') }))
     await screen.findByText(t('otp.title'))
@@ -75,11 +77,11 @@ describe('입장 화면: 서랍 이용 동의', () => {
   })
 
   it('이미 동의한 서랍은 지금처럼 "인증번호 받기"만 보이고 동의 판을 보내지 않는다', async () => {
-    const calls = stubApi({ entry: () => json(200, entryBody({ consentNeeded: false })), 'otp/request': otpOk })
+    const calls = stubApi({ entry: () => json(200, entryBody({ consentNeeded: false, consent: null })), 'otp/request': otpOk })
     openEntry()
     await userEvent.click(await screen.findByRole('button', { name: t('entry.button') }))
     await screen.findByText(t('otp.title'))
-    expect(screen.queryByText(t('consent.owner.row'))).toBeNull()
+    expect(screen.queryByText(ROW)).toBeNull()
     expect(calls[1].body).toEqual({ token: TOKEN })
   })
 

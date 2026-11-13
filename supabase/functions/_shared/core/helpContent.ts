@@ -96,7 +96,8 @@ function released(nodes: Inline[]): Inline[] {
     return { kind: n.kind, children: released(n.children) }
   })
 }
-const inline = (s: string) => released(parseInline(hold(s)))
+// 한 줄의 서식(굵게·기울임·링크). 약관 마크다운(termsContent.ts)의 제목·표 칸도 같은 규칙을 쓴다
+export const inline = (s: string) => released(parseInline(hold(s)))
 
 function parseLines(lines: string[]): Inline[] {
   const out: Inline[] = []

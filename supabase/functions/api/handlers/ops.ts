@@ -15,13 +15,15 @@ const SWITCHES: OpsSwitchKey[] = ['link_send_paused', 'maintenance_mode']
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MARK_MAX = 200
 
-async function requireOps(req: Request): Promise<{ userId: string; name: string }> {
+// can: 필요한 능력. 서랍 약관 처리(handlers/terms.ts)도 같은 확인을 쓴다
+export async function requireStaff(req: Request, can: 'canOps' | 'canTerms'): Promise<{ userId: string; name: string }> {
   const token = req.headers.get('x-counsel-token')
   if (!token) throw new ApiError('FORBIDDEN')
   const staff = await counsel(await getSettings()).staff(token)
-  if (!staff?.canOps) throw new ApiError('FORBIDDEN')
+  if (!staff?.[can]) throw new ApiError('FORBIDDEN')
   return { userId: staff.userId, name: staff.name }
 }
+const requireOps = (req: Request) => requireStaff(req, 'canOps')
 
 type ListRow = {
   order_id: string; external_order_id: string; product_order_ids: string[]; product_names: string[]; quantity: number

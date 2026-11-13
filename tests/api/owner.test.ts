@@ -1,5 +1,5 @@
 import { assert, assertEquals } from '@std/assert'
-import { adminDb, Client, fastOtp, forwardTokenHash, latestOtp, login, tokenFor } from './helpers.ts'
+import { adminDb, Client, fastOtp, forwardTokenHash, latestOtp, login, ownerTermsNow, tokenFor } from './helpers.ts'
 
 await fastOtp()
 
@@ -7,7 +7,8 @@ await fastOtp()
 // 시드 SN 신사임당(동의 전)과 SP 이율곡은 같은 번호(010-4040-4040)를 쓰는 서로 다른 서랍이다
 const PHONE = '010-4040-4040'
 const LAST4 = '4040'
-const VERSION = '2026-11-11'
+// 지금 게시되어 있는 판 (약관 시험이 판을 늘렸을 수 있어 번호를 박지 않는다). 11-13 부터 판은 숫자다
+const { current: VERSION, required: REQUIRED } = await ownerTermsNow()
 const PIN_OFF = { pin_hash: null, pin_set_at: null, pin_failed_count: 0, pin_locked_at: null }
 
 const idOf = async (scenario: string) => {
@@ -49,15 +50,17 @@ Deno.test('이름 정형화: 띄어 넣은 이름(" 신 사임당 ")은 붙여�
 Deno.test('동의: 처음 들어오는 서랍은 동의가 필요하다고 알려 주고, 동의한 서랍은 묻지 않는다', async () => {
   await freshSN()
   const fresh = await new Client().call('entry', { token: tokenFor('SN') })
-  assertEquals([fresh.body.consentNeeded, fresh.body.consentVersion], [true, VERSION])
+  assertEquals([fresh.body.consentNeeded, fresh.body.consent.version], [true, VERSION])
+  assert(fresh.body.consent.title && fresh.body.consent.body)
+  await adminDb().from('recipients').update({ consent_version: VERSION }).eq('id', await idOf('S1'))
   const old = await new Client().call('entry', { token: tokenFor('S1') })
-  assertEquals(old.body.consentNeeded, false)
+  assertEquals([old.body.consentNeeded, old.body.consent], [false, null])
 })
 
 Deno.test('동의: 동의 없이는 인증번호를 보내지 않는다 (옛 판 동의도 받지 않는다)', async () => {
   await freshSN()
   const before = await smsCount()
-  for (const extra of [{}, { consentVersion: '2026-01-01' }, { consentVersion: true }]) {
+  for (const extra of [{}, { consentVersion: VERSION - 1 }, { consentVersion: String(VERSION) }, { consentVersion: true }]) {
     const r = await new Client().call('otp/request', { token: tokenFor('SN'), ...extra })
     assertEquals([r.status, r.body.error?.code], [428, 'CONSENT_REQUIRED'], JSON.stringify(extra))
   }
@@ -87,7 +90,7 @@ Deno.test('동의: 문구 판이 바뀐 서랍은 비밀번호가 맞아도 동�
   const id = await freshSN()
   const c = await consentLogin('SN')
   assertEquals((await c.call('pin/set', { pin: '135792' })).status, 200)
-  const oldVersion = () => adminDb().from('recipients').update({ consent_version: '2026-01-01' }).eq('id', id)
+  const oldVersion = () => adminDb().from('recipients').update({ consent_version: REQUIRED - 1 }).eq('id', id)
 
   await oldVersion()
   const viaLink = new Client()

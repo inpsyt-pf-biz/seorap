@@ -1,7 +1,7 @@
-import { Alert, Button, Collapse, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Button, Collapse, Link, Stack, TextField, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import type { EntryResponse, OtpRequestResponse } from '@core/apiTypes.ts'
+import type { EntryResponse, OtpRequestResponse, OwnerConsentText } from '@core/apiTypes.ts'
 import { t } from '@core/copy.ko.ts'
 import { formatKstDateTime } from '@core/time.ts'
 import EntryShell from '../components/EntryShell'
@@ -11,6 +11,12 @@ import { useCountdown } from '../lib/useCountdown'
 import StatePage, { type StateKind } from './StatePage'
 
 const TOKEN_RE = /^[A-Za-z0-9]{32}$/
+// 서버가 동의가 필요하다고 답하며 실어 준 판 (화면을 연 뒤 새 판이 게시됐을 수 있다)
+function consentOf(e: ApiError): OwnerConsentText | null {
+  const { version, title, body } = e.extra
+  return typeof version === 'number' && typeof title === 'string' && typeof body === 'string' ? { version, title, body } : null
+}
+
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 function errorText(e: unknown): string {
@@ -62,14 +68,14 @@ export default function EntryPage() {
   if (!entry) return null
 
   // 동의가 필요한 서랍은 버튼이 "동의하고 인증번호 받기"다 → 누르면 동의한 판을 함께 보낸다
-  const consent = entry.consentNeeded ? { consentVersion: entry.consentVersion } : {}
+  const consent = entry.consentNeeded && entry.consent ? { consentVersion: entry.consent.version } : {}
   const requestOtp = async () => {
     setBusy(true); setMessage(null); setSheet(null)
     try { setOtp(await api<OtpRequestResponse>('otp/request', { token, ...consent })); setCode('') }
     catch (e) {
       // 화면을 연 뒤에 동의가 필요해진 서랍(문구 판이 바뀜): 동의 줄을 보이게 바꾼다
       if (e instanceof ApiError && e.code === 'CONSENT_REQUIRED') {
-        setEntry({ ...entry, consentNeeded: true, consentVersion: String(e.extra.version ?? entry.consentVersion) })
+        setEntry({ ...entry, consentNeeded: true, consent: consentOf(e) ?? entry.consent })
         setMessage(t('consent.owner.need'))
       } else setMessage(errorText(e))
     }
@@ -85,11 +91,11 @@ export default function EntryPage() {
   // agreed: 동의 시트에서 [동의하고 들어가기]를 눌러 같은 비밀번호로 다시 보내는 경우
   const verifyPin = async (agreed = false) => {
     setBusy(true); setMessage(null); setSheet(null)
-    try { await api('pin/verify', { token, pin, ...(agreed ? { consentVersion: entry.consentVersion } : {}) }); navigate('/box', { replace: true }) }
+    try { await api('pin/verify', { token, pin, ...(agreed && entry.consent ? { consentVersion: entry.consent.version } : {}) }); navigate('/box', { replace: true }) }
     catch (e) {
       // 비밀번호는 맞았고 동의만 남았다 → 입력을 지우지 않고 시트를 띄운다
       if (e instanceof ApiError && e.code === 'CONSENT_REQUIRED') {
-        setEntry({ ...entry, consentVersion: String(e.extra.version ?? entry.consentVersion) })
+        setEntry({ ...entry, consent: consentOf(e) ?? entry.consent })
         setSheet('pin'); setBusy(false)
         return
       }
@@ -121,11 +127,14 @@ export default function EntryPage() {
         ) : !otp ? (
           <>
             <Typography variant="body1">{t('entry.send', { phone: entry.phoneMasked })}</Typography>
-            {entry.consentNeeded && <OwnerConsentRow onOpen={() => setSheet('otp')} />}
+            {entry.consentNeeded && entry.consent && <OwnerConsentRow title={entry.consent.title} onOpen={() => setSheet('otp')} />}
             <Button variant="contained" size="large" disabled={busy} onClick={requestOtp}>
               {t(entry.consentNeeded ? 'entry.button.consent' : 'entry.button')}
             </Button>
-            <Typography variant="caption" color="text.secondary">{t('entry.notice')}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {t('entry.notice')}
+              {entry.hasPrivacy && <>{' '}<Link href="/privacy" target="_blank" rel="noopener" color="inherit">{t('privacy.link')}</Link></>}
+            </Typography>
           </>
         ) : (
           <>
@@ -147,7 +156,7 @@ export default function EntryPage() {
         )}
         {message && <Alert severity="warning">{message}</Alert>}
         <OwnerConsentSheet
-          open={sheet !== null}
+          terms={sheet !== null ? entry.consent : null} hasPrivacy={entry.hasPrivacy}
           agreeLabel={t(sheet === 'pin' ? 'consent.owner.enter' : 'entry.button.consent')}
           onAgree={() => (sheet === 'pin' ? void verifyPin(true) : void requestOtp())}
           onClose={() => { if (sheet === 'pin') setMessage(t('consent.owner.need')); setSheet(null) }}

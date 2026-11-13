@@ -3,7 +3,7 @@ import { Fragment } from 'react'
 import { type Block, type Inline, parseHelpMarkdown } from '@core/helpContent.ts'
 
 // 도움말 마크다운 (10-30). 정해진 서식만 그린다: HTML 은 글자 그대로, 허용하지 않은 주소는 링크가 되지 않는다(파서가 거른다)
-function Inlines({ nodes }: { nodes: Inline[] }) {
+export function Inlines({ nodes }: { nodes: Inline[] }) {
   return nodes.map((n, i) => {
     switch (n.kind) {
       case 'text': return <Fragment key={i}>{n.text}</Fragment>
@@ -15,7 +15,7 @@ function Inlines({ nodes }: { nodes: Inline[] }) {
   })
 }
 
-function BlockView({ b, variant }: { b: Block; variant: 'body1' | 'body2' }) {
+export function BlockView({ b, variant }: { b: Block; variant: 'body1' | 'body2' }) {
   if (b.kind === 'p') return <Typography variant={variant} color="inherit"><Inlines nodes={b.children} /></Typography>
   return (
     <Box component={b.kind} sx={{ m: 0, pl: 2.5 }}>

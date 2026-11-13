@@ -14,7 +14,7 @@ export function linkSendBlock(o: LinkSendInput): LinkSendBlock | null {
   return null
 }
 
-// 점검 중에도 열어 두는 길: 운영 화면(ops/*), 개발용 발신함, 도움말(점검 안내가 문의처를 가리킨다)
+// 점검 중에도 열어 두는 길: 운영 화면(ops/*), 개발용 발신함, 도움말(점검 안내가 문의처를 가리킨다), 처리방침(terms/*)
 export function openDuringMaintenance(path: string): boolean {
-  return path === 'help' || path.startsWith('ops/') || path.startsWith('dev/')
+  return path === 'help' || path.startsWith('ops/') || path.startsWith('dev/') || path.startsWith('terms/')
 }

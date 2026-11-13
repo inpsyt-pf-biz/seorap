@@ -8,6 +8,7 @@ import { login } from './handlers/login.ts'
 import { logout } from './handlers/logout.ts'
 import { opsEmergencyMark, opsState, opsSwitch } from './handlers/ops.ts'
 import { otpRequest, otpVerify } from './handlers/otp.ts'
+import { opsTermsDraft, opsTermsGet, opsTermsList, opsTermsPublish, termsPrivacy } from './handlers/terms.ts'
 import { pinChange, pinSet, pinVerify } from './handlers/pin.ts'
 import { forwardCode, forwardLaunch, forwardPage, help } from './handlers/receiver.ts'
 import { voucherCode, voucherLaunch } from './handlers/voucher.ts'
@@ -47,6 +48,12 @@ export const routes: Record<string, Handler> = {
   'GET ops/state': opsState,
   'POST ops/switch': opsSwitch,
   'POST ops/emergency/mark': opsEmergencyMark,
+  // 서랍 약관 (11-13): 고객 화면의 처리방침, 상담 어드민의 약관 고치기·게시
+  'GET terms/privacy': termsPrivacy,
+  'GET ops/terms': opsTermsList,
+  'POST ops/terms/get': opsTermsGet,
+  'POST ops/terms/draft': opsTermsDraft,
+  'POST ops/terms/publish': opsTermsPublish,
 }
 
 export async function route(req: Request): Promise<Response> {

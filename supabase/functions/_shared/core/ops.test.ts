@@ -14,6 +14,7 @@ Deno.test('링크 발송: 이미 보냈으면 다시 보내지 않고, 정지 �
 
 Deno.test('점검 중: 운영 화면·개발용 발신함·도움말만 열어 둔다', () => {
   assertEquals(openDuringMaintenance('help'), true)
+  assertEquals(openDuringMaintenance('terms/privacy'), true)
   assertEquals(openDuringMaintenance('ops/state'), true)
   assertEquals(openDuringMaintenance('dev/outbox'), true)
   assertEquals(openDuringMaintenance('entry'), false)

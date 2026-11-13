@@ -44,5 +44,5 @@ export interface CounselAdapter {
   // 서랍 운영 화면(11-11): 상담 어드민 로그인 토큰의 주인. 로그인하지 않았거나 토큰이 틀리면 null
   staff(token: string): Promise<CounselStaff | null>
 }
-// canOps: 서랍 운영(발송 정지·화면 점검·비상 발송 목록)을 쓸 수 있는 본사 관리자
-export type CounselStaff = { userId: string; name: string; canOps: boolean }
+// canOps: 서랍 운영(발송 정지·화면 점검·비상 발송 목록), canTerms: 서랍 약관 고치기·게시. 둘 다 본사 관리자의 능력이다
+export type CounselStaff = { userId: string; name: string; canOps: boolean; canTerms: boolean }

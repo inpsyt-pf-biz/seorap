@@ -18,7 +18,6 @@ if (!isDevEnv()) throw new Error('seed is only allowed when SEORAP_ENV is local 
 const { encrypt, hmac, phoneHash, randomToken } = await import('../supabase/functions/_shared/crypto.ts')
 const { last4, maskName } = await import('../supabase/functions/_shared/core/phone.ts')
 const { nameKey, normalizeName } = await import('../supabase/functions/_shared/core/name.ts')
-const { OWNER_CONSENT_VERSION } = await import('../supabase/functions/_shared/core/consent.ts')
 
 const db = createClient(Deno.env.get('SEED_SUPABASE_URL')!, Deno.env.get('SEED_SECRET_KEY')!, {
   db: { schema: 'app' }, auth: { persistSession: false },
@@ -42,10 +41,10 @@ async function recipient(rawName: string, phone: string, firstAt: string, lastAt
     phone_enc: await encrypt('A', phone), phone_hash: await phoneHash(phone), phone_last4: last4(phone),
     name_enc: await encrypt('A', name), name_masked: maskName(name), name_key_hash: await hmac(`name:${nameKey(name)}`),
     first_order_at: firstAt, last_order_at: lastAt,
-    consent_version: opt.fresh ? null : OWNER_CONSENT_VERSION, consent_at: opt.fresh ? null : lastAt,
+    consent_version: opt.fresh ? null : 1, consent_at: opt.fresh ? null : lastAt,
     last_login_at: opt.fresh ? null : new Date().toISOString(),
   }).select('id').single(), 'recipient')
-  if (!opt.fresh) must(await db.from('recipient_consents').insert({ recipient_id: r.id, version: OWNER_CONSENT_VERSION, agreed_at: lastAt, via: 'otp' }), 'consent')
+  if (!opt.fresh) must(await db.from('recipient_consents').insert({ recipient_id: r.id, version: 1, agreed_at: lastAt, via: 'otp' }), 'consent')
   return r.id as string
 }
 

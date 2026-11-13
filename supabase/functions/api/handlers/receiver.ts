@@ -1,4 +1,5 @@
 import type { CodeResponse, ForwardPageResponse, HelpResponse, LaunchResponse } from '../../_shared/core/apiTypes.ts'
+import { privacyPublished } from '../lib/terms.ts'
 import { decrypt, hmac } from '../../_shared/crypto.ts'
 import { db, must } from '../lib/db.ts'
 import { logEvent } from '../lib/events.ts'
@@ -54,7 +55,7 @@ export async function forwardLaunch(req: Request): Promise<Response> {
 
 // 도움말 화면 (세션 없이). 상담 어드민에서 고친 질문·답·버튼·문의처 (10-30). 받는 분 화면도 같은 문의처
 export async function help(_req: Request): Promise<Response> {
-  const body: HelpResponse = await loadHelp()
+  const body: HelpResponse = { ...(await loadHelp()), hasPrivacy: await privacyPublished() }
   return json(200, body)
 }
 

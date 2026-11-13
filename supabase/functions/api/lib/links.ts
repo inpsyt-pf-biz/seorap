@@ -8,7 +8,7 @@ export type BoxLink = { id: string; recipient_id: string; revoked_at: string | n
 export type RecipientRow = {
   id: string; phone_enc: string; phone_hash: string; phone_last4: string; name_enc: string | null; name_masked: string | null; status: string
   pin_hash: string | null; pin_locked_at: string | null
-  name_key_hash: string | null; consent_version: string | null
+  name_key_hash: string | null; consent_version: number | null
 }
 
 export async function findBoxLink(token: unknown): Promise<{ link: BoxLink; recipient: RecipientRow }> {

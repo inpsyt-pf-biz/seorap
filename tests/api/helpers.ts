@@ -73,10 +73,21 @@ export async function fastOtp() {
   await new Promise((r) => setTimeout(r, 31_000))
 }
 
+// 서랍 이용 동의의 지금 판 (11-13). current = 가장 최근 판, required = 다시 동의받기로 게시한 가장 최근 판.
+// 게시한 판은 지울 수 없어서, 약관 시험(terms.test.ts)을 돌릴 때마다 판이 늘어난다 → 시험은 판 번호를 박지 않고 이 값을 쓴다
+export async function ownerTermsNow(): Promise<{ current: number; required: number }> {
+  const { data } = await adminDb().from('terms_versions').select('version, reconsent').eq('doc', 'owner_consent').order('version', { ascending: false })
+  const rows = data ?? []
+  return { current: rows[0]?.version ?? 0, required: rows.find((r) => r.reconsent)?.version ?? 0 }
+}
+
+// 문자 인증으로 들어온다. 서랍 이용 동의가 필요한 서랍이면(다른 시험이 새 판을 게시했을 수 있다) 동의하고 들어온다
 export async function login(scenario: string, last4digits: string, ua = MOBILE_UA): Promise<Client> {
   const c = new Client()
   c.ua = ua
-  const req = await c.call('otp/request', { token: tokenFor(scenario) })
+  const entry = await c.call('entry', { token: tokenFor(scenario) })
+  const consent = entry.body.consentNeeded ? { consentVersion: entry.body.consent.version } : {}
+  const req = await c.call('otp/request', { token: tokenFor(scenario), ...consent })
   if (req.status !== 200) throw new Error(`otp request ${req.status} ${JSON.stringify(req.body)}`)
   const code = await latestOtp(last4digits)
   const v = await c.call('otp/verify', { token: tokenFor(scenario), code })

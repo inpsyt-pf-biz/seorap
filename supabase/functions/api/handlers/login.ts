@@ -23,7 +23,7 @@ const dummyHash = () => (dummy ??= hashPin('000000'))
 
 type Recipient = {
   id: string; name_enc: string | null; name_key_hash: string | null; status: string
-  pin_hash: string | null; pin_locked_at: string | null; consent_version: string | null
+  pin_hash: string | null; pin_locked_at: string | null; consent_version: number | null
 }
 
 export async function login(req: Request): Promise<Response> {

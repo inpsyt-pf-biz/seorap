@@ -55,8 +55,8 @@ const realCounsel: CounselAdapter = {
     if (authError || !auth.user) return null
     const { data, error } = await counselDb().rpc('rpc_seorap_staff', { p_user_id: auth.user.id })
     if (error) throw new Error(`counsel staff: ${error.message}`)
-    const d = data as { display_name: string | null; can_ops: boolean }
-    return { userId: auth.user.id, name: d.display_name ?? '', canOps: d.can_ops === true }
+    const d = data as { display_name: string | null; can_ops?: boolean; can_terms?: boolean }
+    return { userId: auth.user.id, name: d.display_name ?? '', canOps: d.can_ops === true, canTerms: d.can_terms === true }
   },
 }
 

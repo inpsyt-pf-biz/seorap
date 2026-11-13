@@ -36,10 +36,29 @@ const EDITOR_KEYS: Record<string, CopyKey> = {
   'linkPreview.copyToClipboard': 'help.link.copy',
   'linkPreview.copied': 'help.link.copied',
   'contentArea.editableMarkdown': 'help.editor',
+  // 서랍 약관의 긴 글 편집 (11-13): 제목·표
+  'toolbar.blockTypeSelect.placeholder': 'terms.fmt.blockType',
+  'toolbar.blockTypeSelect.selectBlockTypeTooltip': 'terms.fmt.blockType',
+  'toolbar.blockTypes.paragraph': 'terms.fmt.paragraph',
+  'toolbar.blockTypes.heading': 'terms.fmt.heading',
+  'toolbar.table': 'terms.fmt.table',
+  'table.deleteTable': 'terms.fmt.table.delete',
+  'table.columnMenu': 'terms.fmt.table.columnMenu',
+  'table.rowMenu': 'terms.fmt.table.rowMenu',
+  'table.insertColumnLeft': 'terms.fmt.table.columnLeft',
+  'table.insertColumnRight': 'terms.fmt.table.columnRight',
+  'table.deleteColumn': 'terms.fmt.table.columnDelete',
+  'table.insertRowAbove': 'terms.fmt.table.rowAbove',
+  'table.insertRowBelow': 'terms.fmt.table.rowBelow',
+  'table.deleteRow': 'terms.fmt.table.rowDelete',
+  'table.textAlignment': 'terms.fmt.table.align',
+  'table.alignLeft': 'terms.fmt.table.alignLeft',
+  'table.alignCenter': 'terms.fmt.table.alignCenter',
+  'table.alignRight': 'terms.fmt.table.alignRight',
 }
 
 export function editorText(key: string, defaultValue: string, interpolations: Record<string, unknown> = {}): string {
   const k = EDITOR_KEYS[key]
-  if (k) return t(k)
+  if (k) return t(k, interpolations as Record<string, string | number>)
   return defaultValue.replace(/\{\{(\w+)\}\}/g, (whole, name: string) => (name in interpolations ? String(interpolations[name]) : whole))
 }

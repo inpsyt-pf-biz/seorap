@@ -1,13 +1,14 @@
 import { mockAdapters } from '../../_shared/adapters/mock.ts'
 import type { OtpRequestResponse, OtpVerifyResponse } from '../../_shared/core/apiTypes.ts'
-import { OWNER_CONSENT_VERSION, consentGiven, consentNeeded } from '../../_shared/core/consent.ts'
+import { consentGiven, consentNeeded } from '../../_shared/core/consent.ts'
 import { otpRetryAt } from '../../_shared/core/limits.ts'
 import { decrypt, hmac, sixDigits } from '../../_shared/crypto.ts'
 import { db, must } from '../lib/db.ts'
 import { logEvent } from '../lib/events.ts'
 import { ApiError, json, readJson } from '../lib/http.ts'
 import { findBoxLink } from '../lib/links.ts'
-import { recordConsent } from '../lib/owner.ts'
+import { consentRequired, recordConsent } from '../lib/owner.ts'
+import { ownerTerms } from '../lib/terms.ts'
 import { createSession } from '../lib/session.ts'
 import { getSettings } from '../lib/settings.ts'
 
@@ -15,8 +16,9 @@ export async function otpRequest(req: Request): Promise<Response> {
   const { token, consentVersion } = await readJson<{ token: unknown; consentVersion?: unknown }>(req)
   const { link, recipient } = await findBoxLink(token)
   // 서랍 이용 동의 (11-11): 동의가 필요한 서랍은 "동의하고 인증번호 받기"로만 문자를 받는다
-  const needsConsent = consentNeeded(recipient.consent_version)
-  if (needsConsent && !consentGiven(consentVersion)) throw new ApiError('CONSENT_REQUIRED', { version: OWNER_CONSENT_VERSION })
+  const terms = await ownerTerms(consentVersion)
+  const needsConsent = !!terms && consentNeeded(recipient.consent_version, terms.required)
+  if (needsConsent && !consentGiven(consentVersion, terms!.current.version)) throw await consentRequired(terms!)
   const s = await getSettings()
   const now = Date.now()
 
@@ -57,7 +59,7 @@ export async function otpRequest(req: Request): Promise<Response> {
     expires_at: expiresAt,
     max_attempts: s.otp_max_attempts,
     // 인증에 성공해야 동의로 남긴다 (링크만 가진 사람이 대신 동의하지 못하게)
-    consent_version: needsConsent ? OWNER_CONSENT_VERSION : null,
+    consent_version: needsConsent ? terms!.current.version : null,
   }), 'otp insert')
   must(await db().from('messages').insert({
     id: messageId, purpose: 'otp', requested_channel: 'sms', to_kind: 'recipient',
@@ -101,10 +103,12 @@ export async function otpVerify(req: Request): Promise<Response> {
 
   const consumed = must(await db().rpc('otp_consume', { p_id: ch.id }), 'otp consume')
   if (!consumed) throw new ApiError('OTP_EXPIRED')
-  if (consentNeeded(recipient.consent_version)) {
-    // 동의 없이 받은 옛 인증번호(동의가 생기기 전 화면)로는 들어올 수 없다
-    if (!consentGiven(ch.consent_version)) throw new ApiError('CONSENT_REQUIRED', { version: OWNER_CONSENT_VERSION })
-    await recordConsent(recipient.id, 'otp')
+  const terms = await ownerTerms(ch.consent_version)
+  if (terms && consentNeeded(recipient.consent_version, terms.required)) {
+    // 동의 없이 받았거나, 그사이 다시 동의받는 새 판이 게시된 인증번호로는 들어올 수 없다
+    if (ch.consent_version == null || ch.consent_version < terms.required) throw await consentRequired(terms)
+    // 인증번호를 받을 때 본 판을 동의한 판으로 남긴다
+    await recordConsent(recipient.id, 'otp', ch.consent_version)
   }
   const setCookie = await createSession(recipient.id, link.id, req)
   await db().from('recipients').update({ last_login_at: new Date().toISOString() }).eq('id', recipient.id)

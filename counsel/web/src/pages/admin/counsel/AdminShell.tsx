@@ -15,6 +15,7 @@ const ALL_NAV: { to: string; label: CopyKey; cap?: string }[] = [
   { to: '/admin/counsel/centers', label: 'nav.centers' },
   { to: '/admin/counsel/forms', label: 'nav.forms' },
   { to: '/admin/counsel/help', label: 'nav.help' },
+  { to: '/admin/counsel/seorap-terms', label: 'nav.seorapTerms', cap: 'seorap.terms' },
   { to: '/admin/counsel/seorap-ops', label: 'nav.seorapOps', cap: 'seorap.ops' },
 ]
 

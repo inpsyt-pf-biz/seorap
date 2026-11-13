@@ -10,10 +10,15 @@ export type ErrorCode =
 export type ApiErrorBody = { error: { code: ErrorCode; extra?: Record<string, unknown> } }
 
 // hasPin: PIN 으로 들어올 수 있는 서랍, pinLocked: 5번 틀려 OTP 만 남은 서랍
-// consentNeeded: 서랍 이용 동의를 아직 받지 않았거나 문구 판이 바뀐 서랍 (11-11). consentVersion 을 인증 요청에 실어 보낸다
+// 서랍 이용 동의의 한 판 (상담 어드민 "서랍 약관"에서 게시, 11-13)
+export type OwnerConsentText = { version: number; title: string; body: string }
+// consentNeeded: 서랍 이용 동의를 아직 받지 않았거나 다시 동의받는 판이 게시된 서랍 (11-11).
+// 그때만 consent 에 본문이 실리고, 화면은 consent.version 을 인증 요청의 consentVersion 으로 보낸다
 export type EntryResponse = {
   nameMasked: string; phoneMasked: string; noticeBanner: string | null; hasPin: boolean; pinLocked: boolean
-  consentNeeded: boolean; consentVersion: string
+  consentNeeded: boolean; consent: OwnerConsentText | null
+  // 개인정보 처리방침을 게시했는가 (게시했으면 화면이 전문으로 가는 링크를 보인다)
+  hasPrivacy: boolean
 }
 export type PinResponse = { ok: true }
 export type OtpRequestResponse = { expiresAt: string; resendAt: string }
@@ -63,7 +68,7 @@ export type HistoryResponse = { items: HistoryItem[] }
 // 받는 분 1매 화면. 보낸 분 번호·같은 주문의 다른 검사·코드는 담지 않는다 (build-spec §4-7)
 export type ForwardPageResponse = { senderName: string; testName: string; launched: boolean; contact: string }
 // 도움말 (10-30): 상담 어드민에서 고친 질문·답(마크다운)·버튼·문의처(마크다운)
-export type HelpResponse = import('./helpContent.ts').HelpContent
+export type HelpResponse = import('./helpContent.ts').HelpContent & { hasPrivacy?: boolean }
 export type LaunchResponse = { url: string }
 export type CodeResponse = { code: string }
 export type ForwardResponse = { forwardId: string; created: boolean }
@@ -81,3 +86,23 @@ export type OpsEmergencyRow = {
 }
 export type OpsStateResponse = { linkSendPaused: OpsSwitch; maintenanceMode: OpsSwitch; emergency: OpsEmergencyRow[] }
 export type OpsMarkResponse = OpsStateResponse & { marked: number }
+
+// 서랍 약관 (11-13). 고객 화면: 처리방침 전문과 지난 판
+export type PrivacyVersionRef = { version: number; effectiveOn: string; publishedAt: string }
+export type PrivacyResponse = {
+  // doc: 요청한 판(없으면 가장 최근 판). 게시한 적이 없거나 없는 판이면 null
+  doc: (PrivacyVersionRef & { title: string; bodyMd: string }) | null
+  latest: number | null
+  history: PrivacyVersionRef[]
+}
+// 상담 어드민 "서랍 약관" 화면
+export type OpsTermsVersion = {
+  version: number; title: string; body: string; reconsent: boolean; changeNote: string
+  effectiveOn: string | null; publishedAt: string; publishedBy: string
+}
+export type OpsTermsDraft = { title: string; body: string; updatedAt: string; updatedBy: string }
+export type OpsTermsListResponse = {
+  docs: { doc: import('./consent.ts').TermsDoc; published: { version: number; publishedAt: string; publishedBy: string } | null; hasDraft: boolean }[]
+}
+// versions: 최신 판부터
+export type OpsTermsDocResponse = { doc: import('./consent.ts').TermsDoc; draft: OpsTermsDraft | null; versions: OpsTermsVersion[] }

@@ -1,6 +1,6 @@
-import { Box, Button, Stack, Typography } from '@mui/material'
+import { Box, Button, Link, Stack, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom'
 import type { HelpResponse } from '@core/apiTypes.ts'
 import { t } from '@core/copy.ko.ts'
 import { defaultHelp } from '@core/helpContent.ts'
@@ -34,6 +34,8 @@ export default function HelpPage() {
         </Stack>
         <Typography variant="h5">{t('help.title')}</Typography>
         {content && <HelpArticle content={content} />}
+        {/* 개인정보 처리방침을 게시했으면 전문으로 가는 길 (11-13) */}
+        {content?.hasPrivacy && <Link component={RouterLink} to="/privacy" variant="body2" sx={{ color: 'text.secondary' }}>{t('privacy.link')}</Link>}
       </Stack>
     </Box>
   )

@@ -1,6 +1,7 @@
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material'
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import type { OwnerConsentText } from '@core/apiTypes.ts'
 import { t } from '@core/copy.ko.ts'
 import EntryShell from '../components/EntryShell'
 import { OwnerConsentSheet } from '../components/OwnerConsent'
@@ -26,12 +27,12 @@ export default function LoginPage() {
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  // 셋이 맞았는데 서랍 이용 동의가 필요한 서랍(11-11): 서버가 알려 준 동의 판. 있으면 시트를 띄운다
-  const [consent, setConsent] = useState<string | null>(null)
+  // 셋이 맞았는데 서랍 이용 동의가 필요한 서랍(11-11): 서버가 실어 준 동의 판(제목·본문). 있으면 시트를 띄운다
+  const [consent, setConsent] = useState<(OwnerConsentText & { hasPrivacy: boolean }) | null>(null)
   const ready = name.trim() !== '' && digits(phone).length >= 10 && pin.length === 6
 
   // agreed: 동의 시트에서 [동의하고 들어가기]를 눌러 같은 입력으로 다시 보내는 경우
-  const submit = async (agreed?: string) => {
+  const submit = async (agreed?: number) => {
     if (!ready || busy) return
     setBusy(true); setMessage(null); setConsent(null)
     try {
@@ -39,8 +40,9 @@ export default function LoginPage() {
       navigate('/box', { replace: true })
     } catch (e) {
       // 입력은 맞았고 동의만 남았다 → 비밀번호를 지우지 않고 시트를 띄운다
-      if (e instanceof ApiError && e.code === 'CONSENT_REQUIRED') {
-        setConsent(String(e.extra.version ?? ''))
+      const { version, title, body, hasPrivacy } = e instanceof ApiError && e.code === 'CONSENT_REQUIRED' ? e.extra : {} as Record<string, unknown>
+      if (typeof version === 'number' && typeof title === 'string' && typeof body === 'string') {
+        setConsent({ version, title, body, hasPrivacy: hasPrivacy === true })
         return
       }
       setPin('')
@@ -82,9 +84,9 @@ export default function LoginPage() {
         <Typography variant="body2" color="text.secondary">{t('login.forgot')}</Typography>
       </Stack>
       <OwnerConsentSheet
-        open={consent !== null}
+        terms={consent} hasPrivacy={consent?.hasPrivacy}
         agreeLabel={t('consent.owner.enter')}
-        onAgree={() => void submit(consent ?? undefined)}
+        onAgree={() => void submit(consent?.version)}
         onClose={() => { setConsent(null); setMessage(t('consent.owner.need')) }}
       />
     </EntryShell>

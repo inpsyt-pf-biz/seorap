@@ -16,5 +16,13 @@ Deno.test('editorText: 쓰는 단추·링크 창은 한국어, 모르는 키는 
   assertEquals(editorText('toolbar.toggleGroup', 'toggle group'), '목록 종류')
   assertEquals(editorText('createLink.url', 'URL'), '주소 (https:// 또는 tel:)')
   assertEquals(editorText('toolbar.redo', 'Redo {{shortcut}}', { shortcut: 'Ctrl+Y' }), '다시 하기')
-  assertEquals(editorText('toolbar.table', 'Insert {{what}}', { what: 'table' }), 'Insert table')
+  assertEquals(editorText('toolbar.image', 'Insert {{what}}', { what: 'image' }), 'Insert image')
+})
+
+// 서랍 약관의 긴 글 편집(11-13)에서 쓰는 제목·표 단추
+Deno.test('editorText: 제목 단계는 숫자를 채우고, 표 단추도 한국어다', () => {
+  assertEquals(editorText('toolbar.blockTypes.heading', 'Heading {{level}}', { level: 2 }), '제목 2')
+  assertEquals(editorText('toolbar.blockTypes.paragraph', 'Paragraph'), '본문')
+  assertEquals(editorText('toolbar.table', 'Insert Table'), '표 넣기')
+  assertEquals(editorText('table.insertRowBelow', 'Insert a row below this one'), '아래에 행 넣기')
 })

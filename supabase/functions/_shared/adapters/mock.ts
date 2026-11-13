@@ -80,8 +80,8 @@ export function mockCounsel(): CounselAdapter {
     },
     // 시험용 직원 둘: 본사 관리자와 센터 담당자. 그 밖의 토큰은 로그인하지 않은 것으로 본다
     async staff(token) {
-      if (token === MOCK_HQ_ADMIN_TOKEN) return { userId: '00000000-0000-4000-8000-0000000000a1', name: '가짜 본사 관리자', canOps: true }
-      if (token === MOCK_CENTER_TOKEN) return { userId: '00000000-0000-4000-8000-0000000000c1', name: '가짜 센터 담당자', canOps: false }
+      if (token === MOCK_HQ_ADMIN_TOKEN) return { userId: '00000000-0000-4000-8000-0000000000a1', name: '가짜 본사 관리자', canOps: true, canTerms: true }
+      if (token === MOCK_CENTER_TOKEN) return { userId: '00000000-0000-4000-8000-0000000000c1', name: '가짜 센터 담당자', canOps: false, canTerms: false }
       return null
     },
   }
