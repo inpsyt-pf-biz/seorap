@@ -17,6 +17,8 @@ if (!isDevEnv()) throw new Error('seed is only allowed when SEORAP_ENV is local 
 
 const { encrypt, hmac, phoneHash, randomToken } = await import('../supabase/functions/_shared/crypto.ts')
 const { last4, maskName } = await import('../supabase/functions/_shared/core/phone.ts')
+const { nameKey, normalizeName } = await import('../supabase/functions/_shared/core/name.ts')
+const { OWNER_CONSENT_VERSION } = await import('../supabase/functions/_shared/core/consent.ts')
 
 const db = createClient(Deno.env.get('SEED_SUPABASE_URL')!, Deno.env.get('SEED_SECRET_KEY')!, {
   db: { schema: 'app' }, auth: { persistSession: false },
@@ -32,11 +34,18 @@ export const tokenFor = (s: string) => ('seed' + s).padEnd(32, '0')
 type TestUnit = { testItemId: string; testName: string; count: number; labels?: string[] }
 type Unit = { launched?: string; forward?: { name: string; phone: string; opened?: boolean }; cancel?: 'checking' | 'cancelled'; lock?: string[]; issue?: 'issued' | 'failed' }
 
-async function recipient(name: string, phone: string, firstAt: string, lastAt: string) {
+// 서랍 열쇠는 번호 + 이름(11-11). 이름은 정형화해 저장하고, 비교 열쇠의 해시를 함께 넣는다
+// fresh: 아직 서랍에 들어온 적이 없는 서랍 (서랍 이용 동의 전, 인증 기록 없음)
+async function recipient(rawName: string, phone: string, firstAt: string, lastAt: string, opt: { fresh?: boolean } = {}) {
+  const name = normalizeName(rawName)!
   const r = must(await db.from('recipients').insert({
     phone_enc: await encrypt('A', phone), phone_hash: await phoneHash(phone), phone_last4: last4(phone),
-    name_enc: await encrypt('A', name), name_masked: maskName(name), first_order_at: firstAt, last_order_at: lastAt,
+    name_enc: await encrypt('A', name), name_masked: maskName(name), name_key_hash: await hmac(`name:${nameKey(name)}`),
+    first_order_at: firstAt, last_order_at: lastAt,
+    consent_version: opt.fresh ? null : OWNER_CONSENT_VERSION, consent_at: opt.fresh ? null : lastAt,
+    last_login_at: opt.fresh ? null : new Date().toISOString(),
   }).select('id').single(), 'recipient')
+  if (!opt.fresh) must(await db.from('recipient_consents').insert({ recipient_id: r.id, version: OWNER_CONSENT_VERSION, agreed_at: lastAt, via: 'otp' }), 'consent')
   return r.id as string
 }
 
@@ -49,6 +58,8 @@ async function order(o: {
   tests: TestUnit[]; units: Unit[]; counsel?: boolean; ordererName?: string; recipientName: string
   // 스토어 관리코드. 상담 어드민의 상품 연결이 이 값으로 신청서 템플릿을 고른다 (B2)
   manageCode?: string
+  // 서랍 링크 알림톡을 아직 보내지 않은 주문 (발송 일시정지 중에 들어온 주문)
+  linkUnsent?: boolean
 }) {
   const ord = must(await db.from('orders').insert({
     source: 'naver_api', external_order_id: o.orderNo, recipient_id: o.recipientId, paid_at: o.paidAt, ordered_at: o.paidAt,
@@ -56,6 +67,7 @@ async function order(o: {
     orderer_name_enc: o.ordererName ? await encrypt('A', o.ordererName) : null,
     orderer_name_masked: o.ordererName ? maskName(o.ordererName) : null,
     orderer_differs: !!o.ordererName,
+    link_sent_at: o.linkUnsent ? null : o.paidAt,
   }).select('id').single(), 'order')
   const mapping = must(await db.from('product_mappings').insert({ key_type: 'product_option', naver_product_id: `NP-${o.orderNo}`, option_code: 'OPT-1', includes_counsel: !!o.counsel }).select('id').single(), 'mapping')
   for (const tu of o.tests) {
@@ -244,3 +256,33 @@ if (extraFile) {
 }
 
 console.log('seed done')
+
+// SN 아직 서랍에 들어온 적 없는 서랍 (서랍 이용 동의 전). 링크는 보냈지만 열지 않아 비상 발송 목록에 "열지 않음"으로 나온다
+// 이름은 일부러 띄어 넣는다 → 정형화 규칙으로 "신사임당"이 된다
+const r12 = await recipient(' 신 사임당 ', '01040404040', '2026-11-05T01:00:00Z', '2026-11-05T01:00:00Z', { fresh: true })
+await boxLink(r12, 'SN')
+await order({
+  recipientId: r12, recipientName: '신사임당', orderNo: '2026110500017', paidAt: '2026-11-05T01:00:00Z',
+  productName: 'STS 성인 기질검사', optionName: '1매', amount: 12000, tests: [STS_ADULT1], units: [{}],
+})
+
+// SP SN 과 같은 번호, 다른 이름 → 다른 서랍 (서랍 열쇠 = 번호 + 이름). 링크 발송 전 주문이라 비상 발송 목록에 "발송 대기"로 나온다
+const r13 = await recipient('이율곡', '01040404040', '2026-11-06T01:00:00Z', '2026-11-06T01:00:00Z')
+await boxLink(r13, 'SP')
+await order({
+  recipientId: r13, recipientName: '이율곡', orderNo: '2026110600018', paidAt: '2026-11-06T01:00:00Z',
+  productName: 'GOLDEN 성격유형검사', optionName: '1매', amount: 25000, tests: [GOLDEN1], units: [{}], linkUnsent: true,
+})
+
+// SO 오래전에 산 서랍: 다 쓴 묶음은 숨고, 안 쓴 코드가 남은 묶음은 그대로 보인다.
+// (API 시험이 서랍 기간을 120개월로 늘려 두므로, 그보다도 오래된 2015년으로 둔다)
+const r14 = await recipient('장영실', '01050505050', '2015-05-10T01:00:00Z', '2015-06-10T01:00:00Z')
+await boxLink(r14, 'SO')
+await order({
+  recipientId: r14, recipientName: '장영실', orderNo: '2015051000019', paidAt: '2015-05-10T01:00:00Z',
+  productName: 'GOLDEN 성격유형검사', optionName: '1매', amount: 25000, tests: [GOLDEN1], units: [{ launched: '2015-05-11T02:00:00Z' }],
+})
+await order({
+  recipientId: r14, recipientName: '장영실', orderNo: '2015061000020', paidAt: '2015-06-10T01:00:00Z',
+  productName: 'STS 성인 기질검사', optionName: '2매', amount: 24000, tests: [STS_ADULT2], units: [{ launched: '2015-06-11T02:00:00Z' }, {}],
+})

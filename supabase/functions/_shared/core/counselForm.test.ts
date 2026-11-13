@@ -108,6 +108,11 @@ Deno.test('splitAnswers: 기존 칸·민감정보·추가 답변·동의로 나�
   ])
 })
 
+Deno.test('splitAnswers: 성함은 이름 정형화 규칙으로 저장한다 (11-11)', () => {
+  assertEquals(splitAnswers(DEF, { ...OK_ANSWERS, name: ' 홍 길동 ' }).standard.client_name, '홍길동')
+  assertEquals(splitAnswers(DEF, { ...OK_ANSWERS, name: 'John   Smith' }).standard.client_name, 'John Smith')
+})
+
 Deno.test('splitAnswers: 민감정보인데 기존 칸이 없으면 민감 추가 답변으로', () => {
   const def: FormDefinition = {
     intro: '',

@@ -41,4 +41,8 @@ export interface CounselAdapter {
   status(purchaseIds: string[]): Promise<CounselSessionRow[]>
   // 도움말(10-30): rpc_seorap_help 원시 응답. 검사는 core/helpContent.normalizeHelp 가 한다
   help(): Promise<unknown>
+  // 서랍 운영 화면(11-11): 상담 어드민 로그인 토큰의 주인. 로그인하지 않았거나 토큰이 틀리면 null
+  staff(token: string): Promise<CounselStaff | null>
 }
+// canOps: 서랍 운영(발송 정지·화면 점검·비상 발송 목록)을 쓸 수 있는 본사 관리자
+export type CounselStaff = { userId: string; name: string; canOps: boolean }

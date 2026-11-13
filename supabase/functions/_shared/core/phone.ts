@@ -1,7 +1,8 @@
 // 번호는 이 파일의 함수로만 다룬다 (수집·전달·OTP·번호 변경 공용)
 // 숫자만 남긴 번호의 국가번호(0082·82)를 국내 0으로 바꾼다. 정규화와 입력 칸이 같은 규칙을 써야 붙여넣은 번호가 깨지지 않는다.
+// 전각 숫자(０１０)는 NFKC 로 보통 숫자로 바꾼 뒤 숫자만 남긴다 (11-11 정형화)
 function domesticDigits(input: string): string {
-  let d = input.replace(/\D/g, '')
+  let d = input.normalize('NFKC').replace(/\D/g, '')
   if (d.startsWith('0082')) d = d.slice(2)
   if (d.startsWith('82')) {
     const rest = d.slice(2)

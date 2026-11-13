@@ -1,14 +1,13 @@
 // 이름 + 휴대전화번호 + 비밀번호 로그인 (11-10 건우님 결정, 01-plan §0).
 // 셋을 한 번에 받아야 "이 이름·번호가 구매자인가"를 하나씩 떠보는 길이 막힌다. 어느 것이 틀려도 답은 하나(LOGIN_FAILED)다.
+import { nameKey, normalizeName } from './name.ts'
 import { normalizePhone } from './phone.ts'
 
 // 같은 접속 주소에서 이 시간 안에 이만큼 틀리면 잠시 막는다 (번호를 바꿔 가며 비밀번호를 찍는 시도)
 export const LOGIN_IP_MAX = 30
 export const LOGIN_IP_WINDOW_MIN = 15
-const NAME_MAX = 50
 
-// 이름은 띄어쓰기·대소문자·자모 조합 방식만 다르면 같은 이름으로 본다
-const nameKey = (s: string) => s.normalize('NFC').replace(/\s+/g, '').toLowerCase()
+// 이름은 띄어쓰기·대소문자·자모 조합 방식·구분 기호만 다르면 같은 이름으로 본다 (규칙은 name.ts)
 export function sameName(stored: string, typed: string): boolean {
   const a = nameKey(stored)
   return a !== '' && a === nameKey(typed)
@@ -19,9 +18,9 @@ export type LoginInput = { name: string; phone: string; pin: string }
 export function readLoginInput(body: { name?: unknown; phone?: unknown; pin?: unknown }): LoginInput | null {
   const { name, phone, pin } = body
   if (typeof name !== 'string' || typeof phone !== 'string' || typeof pin !== 'string') return null
-  const n = name.trim()
+  const n = normalizeName(name)
   const p = normalizePhone(phone)
-  if (!n || n.length > NAME_MAX || !p || !/^\d{6}$/.test(pin)) return null
+  if (!n || !p || !/^\d{6}$/.test(pin)) return null
   return { name: n, phone: p, pin }
 }
 

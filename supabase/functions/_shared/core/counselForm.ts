@@ -1,5 +1,6 @@
 // 상담 신청서 템플릿의 문항 정의와 답 검사 (B2). 서랍 신청서 화면·서랍 서버·상담 어드민(편집·미리보기·원장 저장)이 같이 쓴다.
 // 정의는 상담 어드민에서 게시한 판(form_template_versions.definition)에 JSON 으로 들어 있다.
+import { normalizeName } from './name.ts'
 
 // providers: 제공받는 업체 정보(11-04). 글을 쓰지 않고, 상담 어드민의 운영 중인 협력센터 목록이 들어간다
 export type FieldType = 'consent' | 'notice' | 'section' | 'providers' | 'short' | 'long' | 'single' | 'multi' | 'date' | 'availability'
@@ -302,6 +303,8 @@ export function splitAnswers(def: FormDefinition, answers: Answers): SplitAnswer
     if (isEmpty(f, v)) continue
     const text = answerText(f, v)
     if (f.mapsTo === 'medication_diagnosis') out.sensitive.medication_diagnosis = text
+    // 성함은 서랍 이름과 같은 정형화 규칙을 쓴다 (" 홍 길동" → "홍길동", 외국 이름은 띄어쓰기를 하나로)
+    else if (f.mapsTo === 'client_name') out.standard.client_name = normalizeName(text) ?? text
     else if (f.mapsTo) out.standard[f.mapsTo] = text
     else if (f.sensitive) out.sensitiveExtra.push({ id: f.id, label, value: text })
     else out.extra.push({ id: f.id, label, value: text })

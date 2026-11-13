@@ -17,6 +17,7 @@ function open() {
         <Route path="/box" element={<div>서랍 화면</div>} />
         <Route path="/box/settings" element={<SettingsPage />} />
         <Route path="/box/settings/pin" element={<div>비밀번호 화면</div>} />
+        <Route path="/help" element={<div>도움말 화면</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -28,6 +29,12 @@ describe('SettingsPage', () => {
     open()
     await userEvent.click(screen.getByRole('button', { name: /비밀번호 바꾸기/ }))
     expect(await screen.findByText('비밀번호 화면')).toBeTruthy()
+  })
+  // 11-11: 보관 기간이 "삭제를 요청하실 때까지"라 요청할 길을 둔다. 출시 때는 문의로 받는다
+  it('서랍 삭제 요청은 문의처가 있는 도움말로 간다', async () => {
+    open()
+    await userEvent.click(screen.getByRole('button', { name: /서랍 삭제 요청/ }))
+    expect(await screen.findByText('도움말 화면')).toBeTruthy()
   })
   it('닉네임 설정과 종합 보고서는 없다', () => {
     open()

@@ -1,6 +1,7 @@
 import { Box } from '@mui/material'
-import { lazy, Suspense } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { MAINTENANCE_EVENT } from './lib/api'
 import { useThemeColor } from './lib/themeColor'
 import EntryPage from './pages/EntryPage'
 // 첫 화면은 이름·번호·비밀번호 로그인 (11-10). 준비 중 안내(Placeholder)는 main 의 공개 주소에서만 쓴다
@@ -24,6 +25,14 @@ const DevOutboxPage = isDev ? lazy(() => import('./pages/DevOutboxPage')) : null
 
 export default function App() {
   useThemeColor()
+  // 화면 점검 중(11-11 퇴로): 서버가 점검 중이라고 답하면 도움말을 뺀 모든 화면을 점검 안내로 바꾼다. 새로 고치면 다시 확인한다
+  const [maintenance, setMaintenance] = useState(false)
+  const onHelp = useLocation().pathname === '/help'
+  useEffect(() => {
+    const on = () => setMaintenance(true)
+    window.addEventListener(MAINTENANCE_EVENT, on)
+    return () => window.removeEventListener(MAINTENANCE_EVENT, on)
+  }, [])
   // 서랍 컬럼(판). 휴대폰에서는 화면을 꽉 채우고, 넓은 화면에서는 책상색 바깥 위에 경계·그림자를 가진 한 장으로 선다
   return (
     <Box
@@ -42,6 +51,7 @@ export default function App() {
       }}
     >
     <Suspense fallback={null}>
+      {maintenance && !onHelp ? <StatePage kind="maintenance" /> : (
       <Routes>
         <Route path="/" element={<LoginPage />} />
         <Route path="/box" element={<BoxPage />} />
@@ -56,6 +66,7 @@ export default function App() {
         <Route path="/:token" element={<EntryPage />} />
         <Route path="*" element={<StatePage kind="notFound" />} />
       </Routes>
+      )}
     </Suspense>
     </Box>
   )

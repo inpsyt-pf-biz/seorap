@@ -7,10 +7,12 @@ import { tokens } from '../theme/seorap'
 // 약관 바텀시트 (11-10 건우님 검수: "보기를 누르면 펼쳐지는 게 아니라 바텀시트로, 은행 앱처럼 약관1 → 동의 → 약관2").
 // 본문은 시트 안에서만 스크롤되고, 바닥의 [동의하기]는 늘 보인다. 여러 약관을 이어 보여 줄 때는 위에 "약관 1 / 2"를 단다.
 // 선택 약관이면 [동의하지 않기]도 둔다. 바깥을 누르거나 [닫기]를 누르면 아무것도 바꾸지 않고 닫힌다
-export default function ConsentSheet({ f, extra, count, onAgree, onDecline, onClose }: {
+export default function ConsentSheet({ f, extra, count, agreeLabel, onAgree, onDecline, onClose }: {
   f: FormField | null
   extra?: ReactNode
   count?: { i: number; n: number }
+  // 바닥 버튼 글자 (기본 "동의하기"). 서랍 이용 동의는 "동의하고 인증번호 받기"처럼 다음 일을 함께 적는다
+  agreeLabel?: string
   onAgree: () => void
   onDecline?: () => void
   onClose: () => void
@@ -65,7 +67,7 @@ export default function ConsentSheet({ f, extra, count, onAgree, onDecline, onCl
             {extra}
           </Stack>
           <Stack spacing={0.5} sx={{ px: 2.5, pt: 1.5, pb: 'calc(16px + env(safe-area-inset-bottom))', borderTop: `1px solid ${tokens.surface[200]}` }}>
-            <Button variant="contained" size="large" fullWidth onClick={onAgree}>{t('steps.sheet.agree')}</Button>
+            <Button variant="contained" size="large" fullWidth onClick={onAgree}>{agreeLabel ?? t('steps.sheet.agree')}</Button>
             {onDecline && <Button variant="text" size="large" fullWidth onClick={onDecline}>{t('steps.sheet.decline')}</Button>}
           </Stack>
         </Box>

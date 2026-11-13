@@ -61,9 +61,19 @@ Deno.test('로그인: 무엇이 틀렸든 같은 답이고, 남은 횟수도 알
   assertEquals(JSON.stringify(none.body), bodies[0])
 })
 
-Deno.test('로그인: 번호가 맞으면 이름이 틀려도 틀린 횟수로 세고, 5번이면 잠겨 맞게 넣어도 들어올 수 없다', async () => {
+// 11-11 서랍 열쇠(번호 + 이름): 같은 번호에 이름이 다른 서랍이 있을 수 있어, 틀린 이름은 어느 서랍의 횟수로도 세지 않는다
+Deno.test('로그인: 이름이 틀린 시도는 서랍을 잠그지 않는다 (접속 주소 한도로만 막는다)', async () => {
   await setPin()
   for (let i = 0; i < 5; i++) await ipClient().call('login', { name: '김영희', phone: PHONE, pin: PIN })
+  const row = (await adminDb().from('recipients').select('pin_locked_at, pin_failed_count').eq('id', await recipientId()).single()).data
+  assertEquals([row?.pin_locked_at, row?.pin_failed_count], [null, 0])
+  assertEquals((await ipClient().call('login', { name: NAME, phone: PHONE, pin: PIN })).status, 200)
+  await resetPin()
+})
+
+Deno.test('로그인: 번호·이름이 맞고 비밀번호가 5번 틀리면 잠겨, 맞게 넣어도 들어올 수 없다', async () => {
+  await setPin()
+  for (let i = 0; i < 5; i++) await ipClient().call('login', { name: NAME, phone: PHONE, pin: '246810' })
   const r = await ipClient().call('login', { name: NAME, phone: PHONE, pin: PIN })
   assertEquals(r.body.error?.code, 'LOGIN_FAILED')
   const row = (await adminDb().from('recipients').select('pin_locked_at').eq('id', await recipientId()).single()).data

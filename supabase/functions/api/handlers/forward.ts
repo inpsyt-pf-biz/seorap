@@ -3,6 +3,7 @@ import { t } from '../../_shared/core/copy.ko.ts'
 import { checkForwardLimits } from '../../_shared/core/limits.ts'
 import { type LineAction, lineStatus } from '../../_shared/core/lineStatus.ts'
 import { last4, maskName, normalizePhone } from '../../_shared/core/phone.ts'
+import { normalizeName } from '../../_shared/core/name.ts'
 import { kstDayStart, nextKstMidnight } from '../../_shared/core/time.ts'
 import { encrypt, hmac, phoneHash, randomToken } from '../../_shared/crypto.ts'
 import { lineInputs } from '../lib/box.ts'
@@ -115,7 +116,8 @@ export async function forwardCreate(req: Request): Promise<Response> {
   const done = await replay(clientRequestId, v.id)
   if (done) return json(200, done)
 
-  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  // 받는 분 이름도 같은 정형화 규칙 (11-11)
+  const name = typeof body.name === 'string' ? normalizeName(body.name) ?? '' : ''
   if (name.length < 1 || name.length > 20) throw new ApiError('VALIDATION', { field: 'name' })
   const phone = typeof body.phone === 'string' ? normalizePhone(body.phone) : null
   if (!phone) throw new ApiError('VALIDATION', { field: 'phone' })

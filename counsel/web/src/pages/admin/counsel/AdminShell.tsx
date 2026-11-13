@@ -6,14 +6,16 @@ import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import CommandPalette, { isMac } from '../../../components/CommandPalette'
 import DemoBanner from '../../../components/DemoBanner'
 import { CommandsProvider } from '../../../shell/commands'
-import { useSession } from '../../../shell/session'
+import { hasCap, useSession } from '../../../shell/session'
 import { adminLayout, adminSheet, tokens } from '../../../theme/admin'
 
-const NAV: { to: string; label: CopyKey }[] = [
+// cap 이 있는 메뉴는 그 능력이 있는 사람에게만 보인다
+const ALL_NAV: { to: string; label: CopyKey; cap?: string }[] = [
   { to: '/admin/counsel/purchases', label: 'nav.purchases' },
   { to: '/admin/counsel/centers', label: 'nav.centers' },
   { to: '/admin/counsel/forms', label: 'nav.forms' },
   { to: '/admin/counsel/help', label: 'nav.help' },
+  { to: '/admin/counsel/seorap-ops', label: 'nav.seorapOps', cap: 'seorap.ops' },
 ]
 
 // 인싸이트 쪽 바깥 틀. 나중에 서랍 어드민으로 옮길 때는 이 틀 대신 서랍 어드민 틀 안에 페이지들을 넣는다.
@@ -22,6 +24,7 @@ export default function AdminShell() {
   const ctx = state.status === 'ready' ? state.ctx : null
   const who = ctx ? [ctx.display_name, ctx.membership && t(`role.${ctx.membership.role}` as CopyKey)].filter(Boolean).join(' · ') : ''
   const { pathname } = useLocation()
+  const NAV = ALL_NAV.filter((n) => !n.cap || hasCap(state, n.cap))
   const current = NAV.find((n) => pathname.startsWith(n.to))?.to ?? false
   const [palette, setPalette] = useState(false)
   // Ctrl+K(맥 ⌘K)는 어디서나 명령 팔레트를 열고 닫는다. / 는 입력 칸 밖에서만

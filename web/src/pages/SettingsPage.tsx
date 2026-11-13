@@ -12,6 +12,8 @@ import { tokens } from '../theme/seorap'
 // 나의 종합 보고서는 추후 오픈이라 아직 메뉴에 두지 않는다 (열 때 이 목록에 한 줄 더한다)
 const MENU: { to: string; label: string; help?: string }[] = [
   { to: '/box/settings/pin', label: t('settings.pin') },
+  // 보관 기간이 "삭제를 요청하실 때까지"라 요청할 길을 둔다 (11-11). 출시 때는 도움말의 문의처로 받아 수기로 처리한다
+  { to: '/help', label: t('settings.delete'), help: t('settings.delete.help') },
 ]
 
 function Chevron() {

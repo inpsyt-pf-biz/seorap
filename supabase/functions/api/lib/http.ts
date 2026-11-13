@@ -6,6 +6,8 @@ const STATUS: Record<ErrorCode, number> = {
   VALIDATION: 422, UPSTREAM_FAILED: 502, MAINTENANCE: 503, PIN_WRONG: 400, PIN_LOCKED: 423,
   // 이름·번호·비밀번호 로그인 (11-10): 무엇이 틀렸는지 말하지 않는 하나의 답
   LOGIN_FAILED: 401,
+  // 서랍 이용 동의가 필요하다 (11-11). 본인 확인은 끝났고, 동의를 실어 같은 요청을 다시 보내면 된다
+  CONSENT_REQUIRED: 428,
 }
 
 export class ApiError extends Error {

@@ -53,6 +53,9 @@ export const MOCK_PROVIDERS: Provider[] = [{ name: '가짜 상담센터', phone:
 // 서랍 API 시험이 제출 기록의 구매 건 ID 를 이 값으로 바꿔 "예약 확정" · "상담 어드민 연결 실패" 를 만든다
 export const MOCK_CONFIRMED_PURCHASE = '00000000-0000-4000-8000-0000000c0f1d'
 export const MOCK_UNREACHABLE_PURCHASE = '00000000-0000-4000-8000-00000000dead'
+// 서랍 운영 화면 시험용 로그인 토큰 (가짜 원장은 로컬·미리보기에서만 켜진다)
+export const MOCK_HQ_ADMIN_TOKEN = 'mock-hq-admin'
+export const MOCK_CENTER_TOKEN = 'mock-center'
 export function mockCounsel(): CounselAdapter {
   if (!isDevEnv()) throw new Error('mock adapters are only allowed in local/preview')
   return {
@@ -73,6 +76,12 @@ export function mockCounsel(): CounselAdapter {
     },
     // 시험 모드에서는 어드민 내용이 없다고 본다 → 서랍은 기본 문구를 쓴다
     async help() {
+      return null
+    },
+    // 시험용 직원 둘: 본사 관리자와 센터 담당자. 그 밖의 토큰은 로그인하지 않은 것으로 본다
+    async staff(token) {
+      if (token === MOCK_HQ_ADMIN_TOKEN) return { userId: '00000000-0000-4000-8000-0000000000a1', name: '가짜 본사 관리자', canOps: true }
+      if (token === MOCK_CENTER_TOKEN) return { userId: '00000000-0000-4000-8000-0000000000c1', name: '가짜 센터 담당자', canOps: false }
       return null
     },
   }

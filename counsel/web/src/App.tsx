@@ -16,6 +16,7 @@ import InboxPage from './pages/admin/counsel/InboxPage'
 import PurchaseDetailPage from './pages/admin/counsel/PurchaseDetailPage'
 import PurchaseFormPage from './pages/admin/counsel/PurchaseFormPage'
 import PurchasesListPage from './pages/admin/counsel/PurchasesListPage'
+import SeorapOpsPage from './pages/admin/counsel/SeorapOpsPage'
 import { hasCap, isHq, useSession } from './shell/session'
 
 // 화면 가드는 길 안내일 뿐이다. 데이터는 DB 행 단위 권한과 쓰기 함수가 지킨다.
@@ -67,6 +68,8 @@ export default function App() {
         <Route path="forms/links" element={<FormLinksPage />} />
         <Route path="forms/:id" element={<FormEditPage />} />
         <Route path="help" element={<HelpAdminPage />} />
+        {/* 서랍 운영(퇴로, 11-11): 본사 관리자만. 서랍 서버도 같은 권한을 다시 확인한다 */}
+        <Route path="seorap-ops" element={<RequireCap cap="seorap.ops"><SeorapOpsPage /></RequireCap>} />
       </Route>
       <Route path="*" element={<Home />} />
     </Routes>

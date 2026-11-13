@@ -19,6 +19,12 @@ export default defineConfig({
     // 서랍 원본 파일이 부르는 라이브러리도 이 앱에 설치된 것 하나만 쓴다 (React·MUI 두 벌 방지)
     dedupe: ['react', 'react-dom', '@mui/material', '@emotion/react', '@emotion/styled'],
   },
-  server: { port: 5180, strictPort: true, fs: { allow: [here('../..')] } },
+  server: {
+    port: 5180, strictPort: true, fs: { allow: [here('../..')] },
+    // 서랍 운영 화면(11-11)이 부르는 서랍 서버. 로컬 서랍 함수(55321)로 넘긴다
+    proxy: {
+      '/seorap-api': { target: 'http://127.0.0.1:55321', changeOrigin: true, rewrite: (p) => p.replace(/^\/seorap-api/, '/functions/v1/api') },
+    },
+  },
   test: { environment: 'jsdom', include: ['src/**/*.test.ts', 'src/**/*.test.tsx'] },
 })

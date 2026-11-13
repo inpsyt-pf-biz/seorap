@@ -6,11 +6,14 @@ import { forwardCancel, forwardCreate, forwardDirect, forwardResend } from './ha
 import { history } from './handlers/history.ts'
 import { login } from './handlers/login.ts'
 import { logout } from './handlers/logout.ts'
+import { opsEmergencyMark, opsState, opsSwitch } from './handlers/ops.ts'
 import { otpRequest, otpVerify } from './handlers/otp.ts'
 import { pinChange, pinSet, pinVerify } from './handlers/pin.ts'
 import { forwardCode, forwardLaunch, forwardPage, help } from './handlers/receiver.ts'
 import { voucherCode, voucherLaunch } from './handlers/voucher.ts'
+import { openDuringMaintenance } from '../_shared/core/ops.ts'
 import { ApiError, json } from './lib/http.ts'
+import { getSettings } from './lib/settings.ts'
 
 type Handler = (req: Request) => Promise<Response>
 export const routes: Record<string, Handler> = {
@@ -40,6 +43,10 @@ export const routes: Record<string, Handler> = {
   'POST counsel/form': counselForm,
   'POST counsel/submit': counselSubmit,
   'GET dev/outbox': devOutbox,
+  // 서랍 운영(퇴로) 화면: 상담 어드민 본사 관리자만 (11-11)
+  'GET ops/state': opsState,
+  'POST ops/switch': opsSwitch,
+  'POST ops/emergency/mark': opsEmergencyMark,
 }
 
 export async function route(req: Request): Promise<Response> {
@@ -47,6 +54,8 @@ export async function route(req: Request): Promise<Response> {
   const handler = routes[`${req.method} ${path}`]
   try {
     if (!handler) throw new ApiError('VALIDATION', { reason: 'unknown_route' })
+    // 화면 점검 스위치 (11-11 퇴로): 서랍 자체가 고장 났을 때만 켠다. 운영 화면은 열어 둔다
+    if (!openDuringMaintenance(path) && (await getSettings()).maintenance_mode) throw new ApiError('MAINTENANCE')
     return await handler(req)
   } catch (e) {
     if (e instanceof ApiError) return json(e.status, { error: { code: e.code, extra: e.extra } })

@@ -79,10 +79,14 @@ function windowStart(s: Settings): string {
   return d.toISOString()
 }
 
-async function myVouchers(recipientId: string, s: Settings) {
+// 주문은 기간으로 자르지 않고 모두 읽는다. 검사 코드에는 유효기간이 없어서, 안 쓴 코드가 남은 묶음은
+// 언제 샀든 보여야 한다(11-11 "산 것을 잃지 않는다"). 기간(box_window_months)은 다 끝난 묶음에만 적용한다 → buildBox
+// since 를 주면(이력 화면) 그 뒤에 산 주문만 읽는다
+async function myVouchers(recipientId: string, since?: string) {
+  let q = db().from('orders').select('id, paid_at').eq('recipient_id', recipientId)
+  if (since) q = q.gte('paid_at', since)
   const orders = must(
-    await db().from('orders').select('id, paid_at').eq('recipient_id', recipientId)
-      .gte('paid_at', windowStart(s)).order('paid_at', { ascending: false }),
+    await q.order('paid_at', { ascending: false }),
     'orders read',
   ) as { id: string; paid_at: string }[]
   const orderIds = orders.map((o) => o.id)
@@ -118,16 +122,17 @@ async function recipientLabels(items: { id: string; mapping_id: string | null }[
 export async function buildBox(recipientId: string, s: Settings): Promise<BoxResponse> {
   const rec = must(await db().from('recipients').select('name_enc, pin_hash').eq('id', recipientId).single(), 'recipient read') as
     { name_enc: string | null; pin_hash: string | null }
-  let mine = await myVouchers(recipientId, s)
+  let mine = await myVouchers(recipientId)
   // 예약이 확정된 상담 건은 여기서 검사 잠금을 푼다 → 풀었으면 줄을 다시 읽는다
   const counselOf = await counselViews(mine.orders.map((o) => o.id), s)
-  if (counselOf.unlocked) mine = await myVouchers(recipientId, s)
+  if (counselOf.unlocked) mine = await myVouchers(recipientId)
   const { orders, items, vouchers } = mine
   const inputs = await lineInputs(vouchers, s)
   const labelsOf = await recipientLabels(items)
   const unitsOf = new Map<string, number>()
   for (const v of vouchers) unitsOf.set(`${v.order_item_id}|${v.test_item_id}`, (unitsOf.get(`${v.order_item_id}|${v.test_item_id}`) ?? 0) + 1)
 
+  const since = Date.parse(windowStart(s))
   const groups: BoxGroup[] = orders.map((o) => {
     const mine = vouchers.filter((v) => v.order_id === o.id)
     const lines: BoxLine[] = mine.map((v) => {
@@ -145,7 +150,8 @@ export async function buildBox(recipientId: string, s: Settings): Promise<BoxRes
       && !mine.some((v) => ['pending', 'failed'].includes(inputs.get(v.id)!.input.issueStatus))
       && !lines.some((l) => (l.status.disabled ?? []).length > 0 || l.status.actions.some((a) => a === 'launch' || a === 'forward' || a === 'contact'))
     return { orderId: o.id, purchasedAt: o.paid_at, productName, lineCount: lines.length, done, lines }
-  })
+  // 다 끝난 묶음은 최근 기간 것만, 할 일이 남은 묶음은 언제 샀든 보인다
+  }).filter((g) => !g.done || Date.parse(g.purchasedAt) >= since)
   return {
     ownerName: rec.name_enc ? await decrypt('A', rec.name_enc) : '',
     notStartedCount: groups.flatMap((g) => g.lines).filter((l) => l.status.actions.includes('launch')).length,
@@ -173,7 +179,7 @@ type LogRow = {
 }
 
 export async function buildHistory(recipientId: string, s: Settings): Promise<HistoryResponse> {
-  const { vouchers } = await myVouchers(recipientId, s)
+  const { vouchers } = await myVouchers(recipientId, windowStart(s))
   if (!vouchers.length) return { items: [] }
   const rows = must(
     await db().from('v_forward_log')

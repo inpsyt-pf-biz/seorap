@@ -16,6 +16,8 @@ export class ApiError extends Error {
 // 전달 만들기는 같은 요청 ID 로 다시 보내도 서버가 이전 결과를 돌려주므로 끊고 재시도해도 중복 전달은 없다.
 const TIMEOUT_MS = 15_000
 
+export const MAINTENANCE_EVENT = 'seorap:maintenance'
+
 // 세션이 끝났는지는 서버가 준 코드로만 판단한다. 게이트웨이 등이 낸 맨 401 은 세션 끝이 아니라 장애로 다룬다.
 export function isSessionEnd(e: unknown): boolean {
   return e instanceof ApiError && (e.code === 'SESSION_EXPIRED' || e.code === 'REAUTH_REQUIRED')
@@ -50,6 +52,8 @@ export async function api<T>(path: string, body?: unknown, init?: { headers?: Re
   }
   if (!res.ok) {
     const e = (data as { error?: { code?: ErrorCode; extra?: Record<string, unknown> } } | null)?.error
+    // 화면 점검 중(11-11 퇴로): 어느 화면에서 불렀든 앱이 점검 안내로 바꾼다 (App.tsx)
+    if (e?.code === 'MAINTENANCE') window.dispatchEvent(new Event(MAINTENANCE_EVENT))
     throw new ApiError(e?.code ?? 'UPSTREAM_FAILED', res.status, e?.extra ?? {})
   }
   return data as T

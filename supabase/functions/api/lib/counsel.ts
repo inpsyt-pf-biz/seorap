@@ -49,6 +49,15 @@ const realCounsel: CounselAdapter = {
     if (error) throw new Error(`counsel help: ${error.message}`)
     return data
   },
+  // 통로 ④ 서랍 운영: 상담 어드민 로그인 토큰을 그쪽 인증 서버에 물어 주인을 찾고, 본사 관리자인지 확인한다
+  async staff(token) {
+    const { data: auth, error: authError } = await counselDb().auth.getUser(token)
+    if (authError || !auth.user) return null
+    const { data, error } = await counselDb().rpc('rpc_seorap_staff', { p_user_id: auth.user.id })
+    if (error) throw new Error(`counsel staff: ${error.message}`)
+    const d = data as { display_name: string | null; can_ops: boolean }
+    return { userId: auth.user.id, name: d.display_name ?? '', canOps: d.can_ops === true }
+  },
 }
 
 export function counsel(s: Settings): CounselAdapter {

@@ -6,10 +6,15 @@ export type ErrorCode =
   | 'OTP_WRONG' | 'OTP_EXPIRED' | 'OTP_LOCKED' | 'RATE_LIMITED' | 'LINK_INVALID' | 'LINK_REVOKED'
   | 'SESSION_EXPIRED' | 'REAUTH_REQUIRED' | 'FORBIDDEN' | 'NOT_OWNER' | 'CONFLICT' | 'LIMIT_EXCEEDED'
   | 'VALIDATION' | 'UPSTREAM_FAILED' | 'MAINTENANCE' | 'PIN_WRONG' | 'PIN_LOCKED' | 'LOGIN_FAILED'
+  | 'CONSENT_REQUIRED'
 export type ApiErrorBody = { error: { code: ErrorCode; extra?: Record<string, unknown> } }
 
 // hasPin: PIN 으로 들어올 수 있는 서랍, pinLocked: 5번 틀려 OTP 만 남은 서랍
-export type EntryResponse = { nameMasked: string; phoneMasked: string; noticeBanner: string | null; hasPin: boolean; pinLocked: boolean }
+// consentNeeded: 서랍 이용 동의를 아직 받지 않았거나 문구 판이 바뀐 서랍 (11-11). consentVersion 을 인증 요청에 실어 보낸다
+export type EntryResponse = {
+  nameMasked: string; phoneMasked: string; noticeBanner: string | null; hasPin: boolean; pinLocked: boolean
+  consentNeeded: boolean; consentVersion: string
+}
 export type PinResponse = { ok: true }
 export type OtpRequestResponse = { expiresAt: string; resendAt: string }
 export type OtpVerifyResponse = { ok: true }
@@ -65,3 +70,14 @@ export type ForwardResponse = { forwardId: string; created: boolean }
 // text: 주소를 담은 문구(공유 창·복사용), kakaoText: 주소 없는 문구(카카오 메시지는 링크를 버튼에 담는다)
 export type DirectShareResponse = { text: string; url: string; kakaoText: string }
 export type DevOutboxItem = { id: string; createdAt: string; kind: 'sms' | 'alimtalk'; toLast4: string; body: string }
+
+// 서랍 운영(퇴로) 화면 (11-11, core/ops.ts). 상담 어드민의 "서랍 운영" 메뉴가 받는다
+export type OpsSwitchKey = 'link_send_paused' | 'maintenance_mode'
+export type OpsSwitch = { on: boolean; updatedBy: string | null; updatedAt: string | null }
+// state: unsent = 서랍 링크 발송 전, unopened = 링크는 보냈지만 그 뒤로 서랍에 들어온 적 없음. 고객 이름·번호는 넣지 않는다
+export type OpsEmergencyRow = {
+  orderId: string; orderNo: string; productOrderNos: string[]; productNames: string[]; quantity: number
+  paidAt: string; state: 'unsent' | 'unopened'; isTest: boolean
+}
+export type OpsStateResponse = { linkSendPaused: OpsSwitch; maintenanceMode: OpsSwitch; emergency: OpsEmergencyRow[] }
+export type OpsMarkResponse = OpsStateResponse & { marked: number }

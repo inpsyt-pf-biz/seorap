@@ -5,6 +5,7 @@ import { db, must } from '../lib/db.ts'
 import { logEvent } from '../lib/events.ts'
 import { ApiError, json, readJson } from '../lib/http.ts'
 import { findBoxLink } from '../lib/links.ts'
+import { requireConsent } from '../lib/owner.ts'
 import { createSession, requireSession } from '../lib/session.ts'
 import { getSettings } from '../lib/settings.ts'
 
@@ -56,7 +57,7 @@ export async function pinChange(req: Request): Promise<Response> {
 }
 
 export async function pinVerify(req: Request): Promise<Response> {
-  const { token, pin } = await readJson<{ token: unknown; pin: unknown }>(req)
+  const { token, pin, consentVersion } = await readJson<{ token: unknown; pin: unknown; consentVersion?: unknown }>(req)
   if (checkPin(pin) === 'format') throw new ApiError('VALIDATION', { field: 'pin', reason: 'format' })
   const { link, recipient } = await findBoxLink(token)
   if (!recipient.pin_hash) throw new ApiError('CONFLICT', { reason: 'no_pin' })
@@ -76,6 +77,8 @@ export async function pinVerify(req: Request): Promise<Response> {
   }
 
   must(await db().rpc('pin_success', { p_recipient_id: recipient.id }), 'pin success')
+  // 비밀번호가 맞은 뒤에 동의를 확인한다 (11-11). 동의가 없으면 세션을 만들지 않는다
+  await requireConsent(recipient.id, recipient.consent_version, consentVersion, 'pin')
   const setCookie = await createSession(recipient.id, link.id, req, 'pin')
   await db().from('recipients').update({ last_login_at: new Date().toISOString() }).eq('id', recipient.id)
   await logEvent('pin_verified', { recipientId: recipient.id })
