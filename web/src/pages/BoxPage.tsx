@@ -9,6 +9,8 @@ import { bookingWhen, testDueDay } from '@core/counselBooking.ts'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ForwardSheet from '../components/ForwardSheet'
 import LineRow from '../components/LineRow'
+import ForwardedRow from '../components/ForwardedRow'
+import { splitLines } from '../lib/lineOrder'
 import Toast from '../components/Toast'
 import BoxFloor from '../components/BoxFloor'
 import BoxHeader from '../components/BoxHeader'
@@ -196,7 +198,21 @@ export default function BoxPage() {
                 <AccordionDetails sx={{ px: 0, pt: 1, pb: 0.5 }}>
                   <Stack data-region="children" spacing={1}>
                     {counsel && <CounselCard c={counsel} onOpen={() => navigate(`/box/counsel/${counsel.orderId}`)} />}
-                    {g.lines.map((l) => <LineRow key={l.voucherId} line={l} onAction={(a, line) => onAction(a, line, g)} />)}
+                    {/* 할 일 중심 (12-01 조각 ②): 남은 검사 → 내가 한 검사 → 쓸 수 없는 줄, 전달한 검사는 맨 아래 한 줄씩 */}
+                    {(() => {
+                      const { main, forwarded } = splitLines(g.lines)
+                      return (
+                        <>
+                          {main.map((l) => <LineRow key={l.voucherId} line={l} onAction={(a, line) => onAction(a, line, g)} />)}
+                          {forwarded.length > 0 && (
+                            <Typography variant="body2" color="text.secondary" sx={{ pt: main.length ? 1 : 0, px: 0.5 }}>
+                              {t('box.forwardedSection', { n: forwarded.length })}
+                            </Typography>
+                          )}
+                          {forwarded.map((l) => <ForwardedRow key={l.voucherId} line={l} onAction={(a, line) => onAction(a, line, g)} />)}
+                        </>
+                      )
+                    })()}
                   </Stack>
                 </AccordionDetails>
               </Accordion>

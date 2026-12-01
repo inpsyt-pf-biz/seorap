@@ -523,3 +523,32 @@ describe('BoxPage 상담 카드는 패키지의 하위 요소 (10-30 검수)', (
     expect(children.firstElementChild?.contains(btn)).toBe(true)
   })
 })
+
+// 서랍 첫 화면은 할 일 중심 (12-01 조각 ②, 01-plan §0 11-17 · 12-01)
+describe('BoxPage 할 일 중심 순서', () => {
+  const done: BoxLine = {
+    ...launchable, voucherId: 'v3', testName: 'STS 영유아 기질검사', firstLaunchedAt: '2026-10-22T03:00:00Z',
+    status: { label: '실시함 (10-22)', tone: 'info', actions: ['result'] },
+  }
+  it('남은 검사가 위, 내가 한 검사가 그 아래, 전달한 검사는 "전달한 검사 N" 아래 작은 줄로', async () => {
+    stubApi([done, forwarded, launchable], {})
+    open()
+    await screen.findByText('실시 전')
+    const order = [...document.querySelectorAll('[data-region=children] > *')].map((el) => el.textContent ?? '')
+    expect(order[0]).toContain('실시 전')
+    expect(order[1]).toContain('실시함 (10-22)')
+    expect(order[2]).toBe('전달한 검사 1')
+    expect(order[3]).toContain('홍길동님께 전달')
+    // 작은 줄에는 받는 분 번호를 싣지 않는다 (번호는 전달 이력에, 12-01 건우님)
+    const row = document.querySelector('[data-kind=forwarded]') as HTMLElement
+    expect(row.textContent).not.toContain('010-1234-5678')
+    expect(within(row).getByRole('button', { name: '다시 보내기' })).toBeTruthy()
+    expect(within(row).getByRole('button', { name: '다른 분께' })).toBeTruthy()
+  })
+  it('전달한 검사가 없으면 "전달한 검사" 머리도 없다', async () => {
+    stubApi([done, launchable], {})
+    open()
+    await screen.findByText('실시 전')
+    expect(screen.queryByText(/^전달한 검사/)).toBeNull()
+  })
+})

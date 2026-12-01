@@ -104,7 +104,11 @@ export default function ForwardSheet({ line, onClose, onDone, onExpired }: {
     >
       <Box sx={{ px: 2, py: 3 }}>
         <Stack spacing={2}>
-          <Typography variant="h6">{t('forward.title', { test: line.testName })}</Typography>
+          <Box>
+            <Typography variant="h6">{t('forward.title', { test: line.testName })}</Typography>
+            {/* 결과는 답한 사람의 것 (01-plan §0 11-17). 서랍 첫 화면에는 두지 않고 전달할 때 한 번만 알린다 */}
+            <Typography variant="body2" color="text.secondary">{t('forward.resultOwner')}</Typography>
+          </Box>
           {step === 'choose' && (
             <>
               <Typography variant="body1" sx={{ fontWeight: 500 }}>{t('forward.to')}</Typography>

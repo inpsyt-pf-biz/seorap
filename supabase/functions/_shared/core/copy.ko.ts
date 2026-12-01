@@ -68,6 +68,8 @@ export const copy = {
   'line.forwardedTo': '{name}에게 전달함',
   'line.forwardOpened': '받는 분이 열어 봄',
   'line.forwardNotOpened': '아직 안 열어 봄',
+  // 서랍 첫 화면 할 일 중심 (12-01 조각 ②): 전달한 검사는 묶음 맨 아래에 한 줄씩
+  'box.forwardedSection': '전달한 검사 {n}',
   'line.codeViewed': '코드 확인함 ({date})',
   'line.notStarted': '실시 전',
   'line.cancelRejected': '취소할 수 없어요: {reason}',
@@ -104,6 +106,8 @@ export const copy = {
   'common.cancel': '취소',
   'common.confirm': '확인',
   'forward.title': '{test} 전달하기',
+  // 결과는 답한 사람의 것 (01-plan §0 11-17). 전달할 때 한 번만 알린다
+  'forward.resultOwner': '결과는 받는 분만 볼 수 있어요',
   'forward.night': '지금 보내면 밤에 알림이 갈 수 있어요',
   'forward.confirm': '이 번호가 맞나요?',
   'forward.send': '보내기',
