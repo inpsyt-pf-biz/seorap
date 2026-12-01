@@ -19,7 +19,10 @@ export type LineInput = {
   codeExposedAt: string | null
   // direct: 번호 없이 링크로 직접 공유한 전달 (받는 분 이름·번호가 없다)
   forward: null | { displayName: string; openedAt: string | null; codeExposed: boolean; direct: boolean }
+  // 서랍 검사 설정 (11-25): 이 검사에 [실시하기] · [전달하기]를 보일지. 없으면 둘 다 켬
+  allow?: TestAllow
 }
+export type TestAllow = { launch: boolean; forward: boolean }
 
 // build-spec §5. 순위가 높은 조건이 먼저 이긴다.
 function core(i: LineInput): LineStatus {
@@ -58,8 +61,22 @@ function core(i: LineInput): LineStatus {
   return { label: t('line.notStarted'), tone: 'neutral', actions: ['launch', 'forward'] }
 }
 
+// 검사 설정에서 끈 버튼을 거른다. 이미 전달한 줄의 [다시 보내기], 이미 시작한 줄의 [이어서 하기] · [결과 보기]는
+// 설정과 무관하게 남는다. 걸러서 할 일 버튼(실시 · 전달)이 모두 사라진 줄은 [문의하기]를 보인다
+const OFF: Record<keyof TestAllow, LineAction[]> = { launch: ['launch'], forward: ['forward', 'reforward'] }
+function applyAllow(r: LineStatus, allow: TestAllow | undefined): LineStatus {
+  // 둘 다 끈 값은 저장 단계에서 막는다. 혹시 들어와도 고객이 버튼을 모두 잃지 않게 무시한다
+  if (!allow || (!allow.launch && !allow.forward)) return r
+  const off = new Set<LineAction>([...(allow.launch ? [] : OFF.launch), ...(allow.forward ? [] : OFF.forward)])
+  const actions = r.actions.filter((a) => !off.has(a))
+  const lostWork = r.actions.some((a) => (a === 'launch' || a === 'forward') && off.has(a))
+  const out: LineStatus = { ...r, actions: actions.length === 0 && lostWork ? ['contact'] : actions }
+  if (r.disabled) out.disabled = r.disabled.filter((a) => !off.has(a))
+  return out
+}
+
 export function lineStatus(i: LineInput): LineStatus {
-  const r = core(i)
+  const r = applyAllow(core(i), i.allow)
   if (i.cancelStatus === 'rejected' && i.cancelRejectReason) {
     const reject = t('line.cancelRejected', { reason: i.cancelRejectReason })
     return { ...r, note: r.note ? `${r.note} · ${reject}` : reject }

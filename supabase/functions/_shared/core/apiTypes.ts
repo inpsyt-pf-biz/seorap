@@ -33,7 +33,7 @@ export type BoxLine = {
   status: LineStatus
   firstLaunchedAt: string | null
   forwardTo: { name: string; phone: string } | null
-  // 전달할 때 고를 호칭 목록 (상품 매핑의 검사 줄마다, 10-30). 비어 있으면 직접 입력만
+  // 전달할 때 고를 호칭 목록 (서랍 검사 설정, 12-01. 10-30에는 상품 매핑의 검사 줄). 비어 있으면 직접 입력만
   recipientLabels: string[]
 }
 export type BoxGroup = { orderId: string; purchasedAt: string; productName: string; lineCount: number; done: boolean; lines: BoxLine[] }
@@ -106,3 +106,10 @@ export type OpsTermsListResponse = {
 }
 // versions: 최신 판부터
 export type OpsTermsDocResponse = { doc: import('./consent.ts').TermsDoc; draft: OpsTermsDraft | null; versions: OpsTermsVersion[] }
+
+// 상담 어드민 "서랍 검사 설정" (12-01). unusedCount: 아직 쓰지 않은 발송권 수 (스위치 확인 창에 보인다)
+export type OpsTestRow = {
+  testItemId: string; testName: string; allowLaunch: boolean; allowForward: boolean; recipientLabels: string[]
+  firstSeenAt: string; updatedAt: string | null; updatedBy: string | null; unusedCount: number
+}
+export type OpsTestsResponse = { tests: OpsTestRow[] }

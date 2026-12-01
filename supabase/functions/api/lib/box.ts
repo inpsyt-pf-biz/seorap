@@ -1,5 +1,5 @@
 import type { BoxGroup, BoxLine, BoxResponse, HistoryItem, HistoryResponse, HistoryResult } from '../../_shared/core/apiTypes.ts'
-import { type LineInput, lineStatus } from '../../_shared/core/lineStatus.ts'
+import { type LineInput, lineStatus, type TestAllow } from '../../_shared/core/lineStatus.ts'
 import { formatPhone, maskPhone } from '../../_shared/core/phone.ts'
 import { decrypt } from '../../_shared/crypto.ts'
 import { counselViews } from './counsel.ts'
@@ -26,8 +26,26 @@ async function forwardDisplay(f: Omit<ForwardRow, 'id' | 'delivery_mode' | 'acce
   return { name: f.to_name_masked ?? '', phone }
 }
 
+// 서랍 검사 설정 (12-01): 검사마다 켠 버튼과 전달 호칭. 발송권이 생길 때 줄이 저절로 생기므로
+// 줄이 없는 검사는 기본값(둘 다 켬 · 호칭 없음)으로 본다
+type TestSetting = { allow: TestAllow; labels: string[] }
+const DEFAULT_SETTING: TestSetting = { allow: { launch: true, forward: true }, labels: [] }
+async function testSettingsOf(testItemIds: string[]): Promise<(testItemId: string) => TestSetting> {
+  const ids = [...new Set(testItemIds)]
+  const rows = ids.length
+    ? must(
+      await db().from('test_settings').select('test_item_id, allow_launch, allow_forward, recipient_labels').in('test_item_id', ids),
+      'test settings read',
+    ) as { test_item_id: string; allow_launch: boolean; allow_forward: boolean; recipient_labels: string[] }[]
+    : []
+  const byId = new Map(rows.map((r) => [r.test_item_id, { allow: { launch: r.allow_launch, forward: r.allow_forward }, labels: r.recipient_labels }]))
+  return (id) => byId.get(id) ?? DEFAULT_SETTING
+}
+
 export async function lineInputs(vouchers: VoucherRow[], s: Settings) {
   // 조회 오류를 빈 결과로 바꾸면 전달한 줄이 "시작 전"으로 보이므로 must 로 502 를 올린다
+  // 실시 · 전달 서버 함수도 이 결과로 요청을 받아들이므로, 검사 설정이 화면과 서버에 함께 걸린다
+  const settingOf = await testSettingsOf(vouchers.map((v) => v.test_item_id))
   const fwdIds = vouchers.map((v) => v.current_forward_id).filter((x): x is string => !!x)
   const fwds = fwdIds.length
     ? must(
@@ -45,15 +63,17 @@ export async function lineInputs(vouchers: VoucherRow[], s: Settings) {
   const fwdById = new Map(fwds.map((f) => [f.id, f]))
   const linkById = new Map(links.map((l) => [l.id, l]))
 
-  const out = new Map<string, { input: LineInput; forwardTo: { name: string; phone: string } | null }>()
+  const out = new Map<string, { input: LineInput; forwardTo: { name: string; phone: string } | null; recipientLabels: string[] }>()
   for (const v of vouchers) {
     const f = v.current_forward_id ? fwdById.get(v.current_forward_id) : undefined
     const link = f?.access_link_id ? linkById.get(f.access_link_id) : undefined
     // 직접 공유는 번호가 없다. 호칭을 남겼으면 호칭만, 아니면 받는 분 줄을 만들지 않는다
     const direct = f?.delivery_mode === 'direct_share'
     const forwardTo = f && (!direct || f.to_name_enc) ? await forwardDisplay(f) : null
+    const setting = settingOf(v.test_item_id)
     out.set(v.id, {
       forwardTo,
+      recipientLabels: setting.labels,
       input: {
         issueStatus: v.issue_status,
         cancelStatus: v.cancel_status,
@@ -67,6 +87,7 @@ export async function lineInputs(vouchers: VoucherRow[], s: Settings) {
         forward: f
           ? { displayName: forwardTo?.name ?? '', openedAt: link?.first_opened_at ?? null, codeExposed: !!link?.code_exposed_at, direct }
           : null,
+        allow: setting.allow,
       },
     })
   }
@@ -105,20 +126,6 @@ async function myVouchers(recipientId: string, since?: string) {
   return { orders, items, vouchers }
 }
 
-// 전달할 때 고를 호칭 목록: 주문 줄의 상품 매핑 → 그 매핑의 검사 줄(psy_item_id = 발송권의 검사)
-async function recipientLabels(items: { id: string; mapping_id: string | null }[]) {
-  const mappingIds = [...new Set(items.map((i) => i.mapping_id).filter((x): x is string => !!x))]
-  const rows = mappingIds.length
-    ? must(
-      await db().from('product_mapping_items').select('mapping_id, psy_item_id, recipient_labels').in('mapping_id', mappingIds),
-      'mapping items read',
-    ) as { mapping_id: string; psy_item_id: string; recipient_labels: string[] }[]
-    : []
-  const mappingOf = new Map(items.map((i) => [i.id, i.mapping_id]))
-  return (orderItemId: string, testItemId: string): string[] =>
-    rows.find((r) => r.mapping_id === mappingOf.get(orderItemId) && r.psy_item_id === testItemId)?.recipient_labels ?? []
-}
-
 export async function buildBox(recipientId: string, s: Settings): Promise<BoxResponse> {
   const rec = must(await db().from('recipients').select('name_enc, pin_hash').eq('id', recipientId).single(), 'recipient read') as
     { name_enc: string | null; pin_hash: string | null }
@@ -128,7 +135,6 @@ export async function buildBox(recipientId: string, s: Settings): Promise<BoxRes
   if (counselOf.unlocked) mine = await myVouchers(recipientId)
   const { orders, items, vouchers } = mine
   const inputs = await lineInputs(vouchers, s)
-  const labelsOf = await recipientLabels(items)
   const unitsOf = new Map<string, number>()
   for (const v of vouchers) unitsOf.set(`${v.order_item_id}|${v.test_item_id}`, (unitsOf.get(`${v.order_item_id}|${v.test_item_id}`) ?? 0) + 1)
 
@@ -141,7 +147,7 @@ export async function buildBox(recipientId: string, s: Settings): Promise<BoxRes
         voucherId: v.id, testItemId: v.test_item_id, testName: v.test_name, unitNo: v.unit_no,
         unitsOfTest: unitsOf.get(`${v.order_item_id}|${v.test_item_id}`) ?? 1,
         status: lineStatus(li.input), firstLaunchedAt: v.first_launched_at, forwardTo: li.forwardTo,
-        recipientLabels: labelsOf(v.order_item_id, v.test_item_id),
+        recipientLabels: li.recipientLabels,
       }
     })
     const productName = items.find((i) => i.order_id === o.id)?.product_name ?? ''
@@ -154,7 +160,8 @@ export async function buildBox(recipientId: string, s: Settings): Promise<BoxRes
   }).filter((g) => !g.done || Date.parse(g.purchasedAt) >= since)
   return {
     ownerName: rec.name_enc ? await decrypt('A', rec.name_enc) : '',
-    notStartedCount: groups.flatMap((g) => g.lines).filter((l) => l.status.actions.includes('launch')).length,
+    // 실시를 끈 검사의 줄도 [전달하기]가 남아 있으면 아직 쓰지 않은 줄이다 (12-01 검사 설정)
+    notStartedCount: groups.flatMap((g) => g.lines).filter((l) => l.status.actions.some((a) => a === 'launch' || a === 'forward')).length,
     noticeBanner: s.notice_banner,
     pinSet: rec.pin_hash !== null,
     counsel: counselOf.views.map((c) => ({

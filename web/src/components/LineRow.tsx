@@ -15,8 +15,10 @@ export default function LineRow({ line, meta, onAction }: { line: BoxLine; meta?
   const tone = tokens.tone[TONE[line.status.tone]]
   // 주 행동은 자리가 아니라 의미로 정한다 (10-30 비평 ③): 하러 온 일(실시·이어서)만 옅은 청록(soft),
   // 이미 한 일(결과 보기)은 글자 버튼으로 낮추고, 넘기는 일(전달·다시 보내기·다른 분께)과 꺼진 버튼은 테두리
+  // 실시를 끈 검사(12-01 검사 설정)는 [전달하기]만 남는다. 그때는 전달이 하러 온 일이므로 주 행동으로 그린다
+  const forwardOnly = line.status.actions.length === 1 && line.status.actions[0] === 'forward'
   const variantOf = (a: LineAction): 'soft' | 'text' | 'outlined' =>
-    a === 'launch' || a === 'continue' ? 'soft' : a === 'result' || a === 'result_help' ? 'text' : 'outlined'
+    a === 'launch' || a === 'continue' || (forwardOnly && a === 'forward') ? 'soft' : a === 'result' || a === 'result_help' ? 'text' : 'outlined'
   return (
     <Box sx={{ border: 1, borderColor: 'divider', borderRadius: tokens.radius.card, p: 1.5, bgcolor: 'background.paper' }}>
       <Stack spacing={1}>

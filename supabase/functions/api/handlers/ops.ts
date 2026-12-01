@@ -16,7 +16,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MARK_MAX = 200
 
 // can: 필요한 능력. 서랍 약관 처리(handlers/terms.ts)도 같은 확인을 쓴다
-export async function requireStaff(req: Request, can: 'canOps' | 'canTerms'): Promise<{ userId: string; name: string }> {
+export async function requireStaff(req: Request, can: 'canOps' | 'canTerms' | 'canTests'): Promise<{ userId: string; name: string }> {
   const token = req.headers.get('x-counsel-token')
   if (!token) throw new ApiError('FORBIDDEN')
   const staff = await counsel(await getSettings()).staff(token)

@@ -19,6 +19,7 @@ import PurchasesListPage from './pages/admin/counsel/PurchasesListPage'
 import SeorapOpsPage from './pages/admin/counsel/SeorapOpsPage'
 import SeorapTermsEditPage from './pages/admin/counsel/SeorapTermsEditPage'
 import SeorapTermsPage from './pages/admin/counsel/SeorapTermsPage'
+import SeorapTestsPage from './pages/admin/counsel/SeorapTestsPage'
 import { hasCap, isHq, useSession } from './shell/session'
 
 // 화면 가드는 길 안내일 뿐이다. 데이터는 DB 행 단위 권한과 쓰기 함수가 지킨다.
@@ -73,6 +74,7 @@ export default function App() {
         {/* 서랍 운영(퇴로, 11-11): 본사 관리자만. 서랍 서버도 같은 권한을 다시 확인한다 */}
         <Route path="seorap-ops" element={<RequireCap cap="seorap.ops"><SeorapOpsPage /></RequireCap>} />
         {/* 서랍 약관(11-13): 서랍 이용 동의·개인정보 처리방침. 본사 관리자만 */}
+        <Route path="seorap-tests" element={<RequireCap cap="seorap.tests"><SeorapTestsPage /></RequireCap>} />
         <Route path="seorap-terms" element={<RequireCap cap="seorap.terms"><SeorapTermsPage /></RequireCap>} />
         <Route path="seorap-terms/:doc" element={<RequireCap cap="seorap.terms"><SeorapTermsEditPage /></RequireCap>} />
       </Route>

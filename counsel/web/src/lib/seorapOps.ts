@@ -1,4 +1,5 @@
-import type { OpsMarkResponse, OpsStateResponse, OpsSwitchKey, OpsTermsDocResponse, OpsTermsListResponse } from '@seorap-core/apiTypes.ts'
+import type { OpsMarkResponse, OpsStateResponse, OpsSwitchKey, OpsTermsDocResponse, OpsTermsListResponse, OpsTestsResponse } from '@seorap-core/apiTypes.ts'
+import type { TestSettingInput } from '@seorap-core/testSettings.ts'
 import type { TermsDoc, TermsProblem } from '@seorap-core/consent.ts'
 import { supabase } from '../shell/supabaseClient'
 
@@ -50,3 +51,7 @@ export const getTermsList = () => call<OpsTermsListResponse>('ops/terms')
 export const getTermsDoc = (doc: TermsDoc) => call<OpsTermsDocResponse>('ops/terms/get', { doc })
 export const saveTermsDraft = (doc: TermsDoc, title: string, body: string) => call<OpsTermsDocResponse>('ops/terms/draft', { doc, title, body })
 export const publishTerms = (input: TermsPublishInput) => call<OpsTermsDocResponse>('ops/terms/publish', input)
+
+// 서랍 검사 설정 (12-01). 목록은 발송권이 생길 때 저절로 채워지고, 여기서는 고치기만 한다
+export const getTests = () => call<OpsTestsResponse>('ops/tests')
+export const saveTest = (input: TestSettingInput) => call<OpsTestsResponse>('ops/tests/save', input)

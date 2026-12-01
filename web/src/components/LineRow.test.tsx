@@ -22,6 +22,15 @@ describe('LineRow', () => {
     expect(screen.getByRole('button', { name: '전달하기' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '다시 보내기' })).toBeNull()
   })
+  // 서랍 검사 설정 (12-01): 실시를 끈 검사는 [전달하기]만 남는다. 하나만 남은 버튼은 그 줄의 주 행동이다
+  it('버튼이 [전달하기] 하나뿐이면 주 버튼(soft)으로, 둘이면 테두리 그대로', () => {
+    render(<LineRow line={line({ status: { label: '실시 전', tone: 'neutral', actions: ['forward'] } })} onAction={() => {}} />)
+    expect(screen.getByRole('button', { name: '전달하기' }).className).toMatch(/MuiButton-soft/)
+    cleanup()
+    render(<LineRow line={line()} onAction={() => {}} />)
+    expect(screen.getByRole('button', { name: '전달하기' }).className).toMatch(/MuiButton-outlined/)
+    expect(screen.getByRole('button', { name: '실시하기' }).className).toMatch(/MuiButton-soft/)
+  })
   it('1매뿐이면 순번을 보이지 않는다', () => {
     render(<LineRow line={line({ unitsOfTest: 1 })} onAction={() => {}} />)
     expect(screen.queryByText('1매 중 1번째')).toBeNull()

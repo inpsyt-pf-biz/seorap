@@ -83,3 +83,42 @@ Deno.test('취소 거부 사유는 note로', () => {
   assertEquals(r.label, '실시 전')
   assertEquals(r.note, '취소할 수 없어요: 이미 실시한 검사예요')
 })
+
+// 서랍 검사 설정 (11-25 계획, 01-plan §0 11-17): 검사마다 켠 버튼만 보인다
+const fwd = { displayName: '홍길동', openedAt: null, codeExposed: false, direct: false }
+const noForward = { launch: true, forward: false }
+const noLaunch = { launch: false, forward: true }
+Deno.test('검사 설정: 설정이 없으면 지금처럼 둘 다', () => {
+  assertEquals(s({}).actions, ['launch', 'forward'])
+  assertEquals(s({ allow: { launch: true, forward: true } }).actions, ['launch', 'forward'])
+})
+Deno.test('검사 설정: 전달을 끈 검사는 [전달하기]가 없다', () => {
+  assertEquals(s({ allow: noForward }), { label: '실시 전', tone: 'neutral', actions: ['launch'] })
+  assertEquals(s({ allow: noForward, examStatusEnabled: true, examStatus: 'unused' }).actions, ['launch'])
+})
+Deno.test('검사 설정: 전달을 끈 검사도 이미 전달한 줄은 그대로, [다시 보내기]만 남고 [다른 분께]는 없다', () => {
+  const r = s({ allow: noForward, forward: fwd })
+  assertEquals(r.label, '홍길동님께 전달')
+  assertEquals(r.actions, ['resend'])
+  // 직접 공유한 줄은 다른 분께가 빠지면 버튼이 없다 (문의하기를 붙이지 않는다: 할 일이 남은 줄이 아니다)
+  assertEquals(s({ allow: noForward, forward: { ...fwd, displayName: '', direct: true } }).actions, [])
+})
+Deno.test('검사 설정: 실시를 끈 검사는 [실시하기]가 없다', () => {
+  assertEquals(s({ allow: noLaunch }), { label: '실시 전', tone: 'neutral', actions: ['forward'] })
+})
+Deno.test('검사 설정: 실시를 끈 검사도 이미 시작한 줄은 이어서 하기 · 결과 보기가 남는다', () => {
+  const at = '2026-10-22T15:30:00Z'
+  assertEquals(s({ allow: noLaunch, firstLaunchedAt: at }).actions, ['result'])
+  assertEquals(s({ allow: noLaunch, firstLaunchedAt: at, examStatusEnabled: true, examStatus: 'in_progress' }).actions, ['continue'])
+  assertEquals(s({ allow: noLaunch, examStatusEnabled: true, examStatus: 'completed' }).actions, ['result_help'])
+})
+Deno.test('검사 설정: 상담 전 잠긴 줄의 꺼진 버튼도 설정을 따른다', () => {
+  assertEquals(s({ allow: noForward, lockReasons: ['counsel_pending'] }).disabled, ['launch'])
+  assertEquals(s({ allow: noLaunch, lockReasons: ['counsel_pending'] }).disabled, ['forward'])
+})
+Deno.test('검사 설정: 켜진 버튼이 하나도 남지 않는 옛 줄(실시를 끈 검사인데 코드를 본 줄)은 [문의하기]', () => {
+  assertEquals(s({ allow: noLaunch, codeExposedAt: '2026-10-22T15:30:00Z' }).actions, ['contact'])
+})
+Deno.test('검사 설정: 둘 다 꺼진 값이 들어와도 버튼을 모두 잃지 않는다 (저장 단계에서 막지만 방어)', () => {
+  assertEquals(s({ allow: { launch: false, forward: false } }).actions, ['launch', 'forward'])
+})

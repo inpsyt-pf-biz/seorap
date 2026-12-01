@@ -8,6 +8,7 @@ import { login } from './handlers/login.ts'
 import { logout } from './handlers/logout.ts'
 import { opsEmergencyMark, opsState, opsSwitch } from './handlers/ops.ts'
 import { otpRequest, otpVerify } from './handlers/otp.ts'
+import { opsTests, opsTestsSave } from './handlers/tests.ts'
 import { opsTermsDraft, opsTermsGet, opsTermsList, opsTermsPublish, termsPrivacy } from './handlers/terms.ts'
 import { pinChange, pinSet, pinVerify } from './handlers/pin.ts'
 import { forwardCode, forwardLaunch, forwardPage, help } from './handlers/receiver.ts'
@@ -54,6 +55,9 @@ export const routes: Record<string, Handler> = {
   'POST ops/terms/get': opsTermsGet,
   'POST ops/terms/draft': opsTermsDraft,
   'POST ops/terms/publish': opsTermsPublish,
+  // 서랍 검사 설정 (12-01): 검사마다 실시하기 · 전달하기 버튼과 전달 호칭
+  'GET ops/tests': opsTests,
+  'POST ops/tests/save': opsTestsSave,
 }
 
 export async function route(req: Request): Promise<Response> {

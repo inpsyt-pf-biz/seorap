@@ -285,3 +285,35 @@ await order({
   recipientId: r14, recipientName: '장영실', orderNo: '2015061000020', paidAt: '2015-06-10T01:00:00Z',
   productName: 'STS 성인 기질검사', optionName: '2매', amount: 24000, tests: [STS_ADULT2], units: [{ launched: '2015-06-11T02:00:00Z' }, {}],
 })
+
+// SV 서랍 검사 설정 시험용 (12-01). 정약용, 010-6060-6060
+// - 실시를 끈 가상 검사 2매: 1번째는 손대지 않은 줄([전달하기]만), 2번째는 설정 전에 코드를 본 옛 줄([문의하기])
+// - 전달을 끈 STS 영유아 2매: 1번째는 손대지 않은 줄([실시하기]만), 2번째는 설정 전에 전달한 옛 줄([다시 보내기]만)
+const SV_NOLAUNCH = { testItemId: 'PSY-SV-NOLAUNCH', testName: '실시를 끈 가상 검사', count: 2 }
+const r15 = await recipient('정약용', '01060606060', '2026-11-20T01:00:00Z', '2026-11-20T01:00:00Z')
+await boxLink(r15, 'SV')
+const sv = await order({
+  recipientId: r15, recipientName: '정약용', orderNo: '2026112000021', paidAt: '2026-11-20T01:00:00Z',
+  productName: '검사 설정 시험 묶음', optionName: '4매', amount: 40000,
+  tests: [SV_NOLAUNCH, { ...STS_INFANT, count: 2 }],
+  units: [{}, {}, {}, { forward: { name: '정약전', phone: '01070707070' } }],
+})
+must(await db.from('vouchers').update({ first_code_exposed_at: '2026-11-20T02:00:00Z' }).eq('id', sv.voucherIds[1]), 'sv code exposed')
+
+// 서랍 검사 설정 (12-01): 검사 목록은 발송권이 생길 때 저절로 생긴다. 여기서는 시나리오가 쓰는 값만 고친다
+// 호칭은 검사마다 하나 (10-30에는 상품 매핑의 검사 줄마다 있었다)
+const testSettings: { id: string; launch?: boolean; forward?: boolean; labels?: string[] }[] = [
+  { id: GOLDEN1.testItemId, labels: GOLDEN1.labels },
+  { id: STS_COUPLE.testItemId, labels: STS_COUPLE.labels },
+  // 보호자가 답하는 검사는 전달을 끈다 (01-plan §0 11-17)
+  { id: STS_INFANT.testItemId, forward: false },
+  { id: SV_NOLAUNCH.testItemId, launch: false },
+]
+for (const t of testSettings) {
+  // 고친 줄은 바꾼 사람을 남긴다 (어드민의 [새 검사] 표시는 아무도 손대지 않은 검사에만 붙는다)
+  const patch: Record<string, unknown> = { updated_at: '2026-11-25T01:00:00Z', updated_by: '시드' }
+  if (t.launch !== undefined) patch.allow_launch = t.launch
+  if (t.forward !== undefined) patch.allow_forward = t.forward
+  if (t.labels) patch.recipient_labels = t.labels
+  must(await db.from('test_settings').update(patch).eq('test_item_id', t.id), `test setting ${t.id}`)
+}
