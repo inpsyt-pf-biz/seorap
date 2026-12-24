@@ -66,9 +66,9 @@ export function counsel(s: Settings): CounselAdapter {
   return s.counsel_mode === 'mock' ? mockCounsel() : realCounsel
 }
 
-// 상담이 든 주문(상품 매핑 includes_counsel)의 상품 줄. 주문마다 하나(첫 상담 상품)만 신청서 대상이다
+// 상담이 든 주문(상담 종류 코드 counsel_code 가 있는)의 상품 줄. 신청서는 이 코드로 고른다(01-plan §0 11-17). 주문마다 하나(첫 상담 상품)만 신청서 대상이다
 export type CounselItem = {
-  orderId: string; orderItemId: string; productName: string; manageCode: string | null
+  orderId: string; orderItemId: string; productName: string; counselCode: string
   naverProductOrderId: string; externalOrderId: string; submittedAt: string | null
   // 제출했을 때 상담 원장의 구매 건, 예약 확정으로 검사 잠금을 푼 시각
   purchaseId: string | null; unlockedAt: string | null
@@ -76,13 +76,13 @@ export type CounselItem = {
 export async function counselItems(orderIds: string[]): Promise<CounselItem[]> {
   if (!orderIds.length) return []
   const [items, orders, subs] = await Promise.all([
-    db().from('order_items').select('id, order_id, product_name, manage_code, naver_product_order_id, created_at, product_mappings!inner(includes_counsel)')
-      .in('order_id', orderIds).eq('product_mappings.includes_counsel', true).order('created_at', { ascending: true }),
+    db().from('order_items').select('id, order_id, product_name, counsel_code, naver_product_order_id, created_at')
+      .in('order_id', orderIds).not('counsel_code', 'is', null).order('created_at', { ascending: true }),
     db().from('orders').select('id, external_order_id').in('id', orderIds),
     db().from('counsel_submissions').select('order_id, submitted_at, counsel_purchase_id, unlocked_at').in('order_id', orderIds),
   ])
   const rows = must(items, 'counsel items read') as unknown as
-    { id: string; order_id: string; product_name: string; manage_code: string | null; naver_product_order_id: string }[]
+    { id: string; order_id: string; product_name: string; counsel_code: string; naver_product_order_id: string }[]
   const ext = new Map((must(orders, 'counsel orders read') as { id: string; external_order_id: string }[]).map((o) => [o.id, o.external_order_id]))
   const done = new Map((must(subs, 'counsel submissions read') as { order_id: string; submitted_at: string; counsel_purchase_id: string; unlocked_at: string | null }[])
     .map((x) => [x.order_id, x]))
@@ -92,7 +92,7 @@ export async function counselItems(orderIds: string[]): Promise<CounselItem[]> {
     if (seen.has(r.order_id)) continue
     seen.add(r.order_id)
     out.push({
-      orderId: r.order_id, orderItemId: r.id, productName: r.product_name, manageCode: r.manage_code,
+      orderId: r.order_id, orderItemId: r.id, productName: r.product_name, counselCode: r.counsel_code,
       naverProductOrderId: r.naver_product_order_id, externalOrderId: ext.get(r.order_id) ?? '', submittedAt: done.get(r.order_id)?.submitted_at ?? null,
       purchaseId: done.get(r.order_id)?.counsel_purchase_id ?? null, unlockedAt: done.get(r.order_id)?.unlocked_at ?? null,
     })

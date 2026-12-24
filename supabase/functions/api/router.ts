@@ -4,6 +4,7 @@ import { devOutbox } from './handlers/dev.ts'
 import { entry } from './handlers/entry.ts'
 import { forwardCancel, forwardCreate, forwardDirect, forwardResend } from './handlers/forward.ts'
 import { history } from './handlers/history.ts'
+import { intakeOrder } from './handlers/intake.ts'
 import { login } from './handlers/login.ts'
 import { logout } from './handlers/logout.ts'
 import { opsEmergencyMark, opsState, opsSwitch } from './handlers/ops.ts'
@@ -45,6 +46,8 @@ export const routes: Record<string, Handler> = {
   'POST counsel/form': counselForm,
   'POST counsel/submit': counselSubmit,
   'GET dev/outbox': devOutbox,
+  // 인싸이트 → 서랍 주문 넘겨주기 (12-24). 세션이 아니라 서명으로 확인한다
+  'POST intake/order': intakeOrder,
   // 서랍 운영(퇴로) 화면: 상담 어드민 본사 관리자만 (11-11)
   'GET ops/state': opsState,
   'POST ops/switch': opsSwitch,

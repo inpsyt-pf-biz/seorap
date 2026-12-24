@@ -279,12 +279,12 @@ Deno.test('직접 전달: 호칭을 담으면 서랍 줄·이력에 호칭이 �
   assertEquals(shown.forwardTo, { name: '연인', phone: '' })
   const h = (await c.call('history')).body.items[0]
   assertEquals([h.action, h.toName, h.toPhone], ['direct_share', '연인', ''])
-  const { data: ev } = await adminDb().from('events').select('props').eq('name', 'direct_share').eq('voucher_id', target.voucherId).single()
+  const { data: ev } = await adminDb().from('events').select('props').eq('name', 'direct_share').eq('voucher_id', target.voucherId).order('at', { ascending: false }).limit(1).single()
   assertEquals(ev!.props, { via: 'kakao', labeled: true })
 })
 
 Deno.test('직접 전달: 호칭이 20자를 넘거나 보낸 길이 모르는 값이면 422, 링크를 만들지 않는다', async () => {
-  const c = await login('S5', '8888')
+  const c = await login('SR', '2020')
   const target = (await lines(c)).find((l: any) => l.status.actions.includes('forward'))
   const long = await c.call('forward/direct', { voucherId: target.voucherId, clientRequestId: rid(), label: '가'.repeat(21) })
   assertEquals([long.status, long.body.error.extra.field], [422, 'label'])

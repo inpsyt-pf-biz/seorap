@@ -29,7 +29,7 @@ async function myCounselItem(sess: Session, orderId: unknown): Promise<CounselIt
 }
 
 async function formOf(item: CounselItem, s: Settings) {
-  const form = item.manageCode ? await counsel(s).formFor(item.manageCode) : null
+  const form = await counsel(s).formFor(item.counselCode)
   if (!form) throw new ApiError('CONFLICT', { reason: 'no_form' })
   return form
 }
@@ -70,7 +70,7 @@ export async function counselSubmit(req: Request): Promise<Response> {
 
   const split = splitAnswers(form.definition, answers)
   const ledger = await counsel(s).submit({
-    naver_product_order_id: item.naverProductOrderId, external_order_id: item.externalOrderId, manage_code: item.manageCode!,
+    naver_product_order_id: item.naverProductOrderId, external_order_id: item.externalOrderId, manage_code: item.counselCode,
     product_name: item.productName, template_id: form.templateId, template_version: form.version, submitted_at: new Date().toISOString(),
     application: { ...split.standard, ...split.sensitive, ...ledgerConsents(split.consents) },
     extra: split.extra, sensitive_extra: split.sensitiveExtra, consents: withProviders(split.consents, form.providers, hasProviders(form.definition)),

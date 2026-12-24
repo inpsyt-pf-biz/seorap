@@ -35,7 +35,7 @@ export function mockAdapters(db: SupabaseClient, mode: 'success' | 'fallback' | 
   }
 }
 
-// 가짜 상담 원장 (테스트용, 설정 counsel_mode = 'mock'). 관리코드 STS-CPL-R(상담메인)·STS-CPL-S(협찬)에 작은 신청서가 연결돼 있고,
+// 가짜 상담 원장 (테스트용, 설정 counsel_mode = 'mock'). 상담 종류 코드 CS-STS-12 와 시드의 STS-CPL-R(상담메인)·STS-CPL-S(협찬)에 작은 신청서가 연결돼 있고,
 // MOCK-FAIL 은 신청서는 있지만 넘기기가 실패한다(원장 전달 실패 시 잠금을 풀지 않는지 확인용)
 export const MOCK_COUNSEL_FORM: FormDefinition = {
   intro: '가짜 신청서',
@@ -60,7 +60,7 @@ export function mockCounsel(): CounselAdapter {
   if (!isDevEnv()) throw new Error('mock adapters are only allowed in local/preview')
   return {
     async formFor(manageCode) {
-      if (!['STS-CPL-R', 'STS-CPL-S', 'MOCK-FAIL'].includes(manageCode)) return null
+      if (!['CS-STS-12', 'STS-CPL-R', 'STS-CPL-S', 'MOCK-FAIL'].includes(manageCode)) return null
       return { templateId: '00000000-0000-4000-8000-00000000c0de', version: 1, flow: 'counsel_first', definition: MOCK_COUNSEL_FORM, providers: MOCK_PROVIDERS }
     },
     async submit(s) {

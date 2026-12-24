@@ -25,5 +25,7 @@ console.log(`SEORAP_ENV=${env}`)
 console.log(`SEORAP_HMAC_KEY=${key()}`)
 console.log(`SEORAP_ENC_KEY_A=${key()}`)
 console.log(`SEORAP_ENC_KEY_B=${key()}`)
+// 인싸이트가 주문을 넘겨줄 때 쓰는 서명 비밀값 (연동 09). 같은 값을 인싸이트 개발팀에 안전한 방법으로 전한다
+console.log(`SEORAP_INTAKE_SECRET=${hexKey()}`)
 // 미리보기만: 함수 주소로 바로 오는 /dev/outbox 요청을 막는 키. 같은 값을 Vercel Preview 의 VITE_SEORAP_DEV_OUTBOX_KEY 에 넣는다.
 if (env === 'preview') console.log(`SEORAP_DEV_OUTBOX_KEY=${hexKey()}`)

@@ -49,7 +49,7 @@ async function recipient(rawName: string, phone: string, firstAt: string, lastAt
 }
 
 async function boxLink(recipientId: string, scenario: string) {
-  must(await db.from('access_links').insert({ token_hash: await hmac(`box:${tokenFor(scenario)}`), link_type: 'box', recipient_id: recipientId }), 'box link')
+  must(await db.from('access_links').insert({ token_hash: await hmac(`box:${tokenFor(scenario)}`), token_enc: await encrypt('B', tokenFor(scenario)), link_type: 'box', recipient_id: recipientId }), 'box link')
 }
 
 async function order(o: {
@@ -77,7 +77,7 @@ async function order(o: {
   const item = must(await db.from('order_items').insert({
     // 상품주문번호는 실제처럼 숫자만 (상담 원장이 숫자만 받는다)
     order_id: ord.id, naver_product_order_id: `${o.orderNo}01`, naver_product_id: `NP-${o.orderNo}`, option_code: 'OPT-1',
-    manage_code: o.manageCode ?? null,
+    manage_code: o.manageCode ?? null, counsel_code: o.counsel ? o.manageCode ?? null : null,
     product_name: o.productName, option_name: o.optionName, quantity: 1, payment_amount: o.amount, mapping_id: mapping.id,
     process_status: anyFailed ? 'issue_failed' : 'dispatched', dispatch_status: anyFailed ? 'none' : 'done',
   }).select('id').single(), 'order item')
