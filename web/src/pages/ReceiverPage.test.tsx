@@ -194,6 +194,14 @@ describe('받는 분: 바로 시작하기 / 나만 볼 수 있게 시작하기',
     expect(await screen.findByText(t('otp.wrong', { n: 4 }))).toBeTruthy()
   })
 
+  it('인증번호를 보내지 못했으면 그렇다고 말하고 입력 칸으로 넘어가지 않는다', async () => {
+    stubApi({ 'forward/page': () => json(200, LOCKED), 'forward/lock/request': () => json(502, { error: { code: 'UPSTREAM_FAILED', extra: { reason: 'otp_send' } } }) })
+    open()
+    await userEvent.click(await button('entry.button'))
+    expect(await screen.findByText('인증번호를 보내지 못했어요. 1분 뒤에 다시 받거나 문의해 주세요')).toBeTruthy()
+    expect(screen.queryByLabelText(t('otp.title'))).toBeNull()
+  })
+
   it('고르는 사이 다른 기기에서 바로 시작했으면 잠그지 못한다고 알리고 [이어서 하기] 화면으로 바꾼다', async () => {
     stubApi({ 'forward/page': () => json(200, CHOOSE), 'forward/lock/request': () => json(409, { error: { code: 'CONFLICT', extra: { reason: 'already_started' } } }) })
     open()

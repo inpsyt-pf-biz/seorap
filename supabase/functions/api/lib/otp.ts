@@ -1,8 +1,10 @@
 import { mockAdapters } from '../../_shared/adapters/mock.ts'
+import { oneshotConfig, oneshotOtp, otpRoute } from '../../_shared/adapters/oneshot.ts'
 import type { OtpRequestResponse } from '../../_shared/core/apiTypes.ts'
 import { otpRetryAt } from '../../_shared/core/limits.ts'
 import { last4 } from '../../_shared/core/phone.ts'
 import { hmac, sixDigits } from '../../_shared/crypto.ts'
+import { isDevEnv } from '../../_shared/env.ts'
 import { db, must } from './db.ts'
 import { logEvent } from './events.ts'
 import { ApiError } from './http.ts'
@@ -73,7 +75,14 @@ export async function issueOtp(o: OtpTarget): Promise<OtpRequestResponse> {
   }), 'otp message insert')
   must(await db().from('otp_challenges').update({ message_id: messageId }).eq('id', challengeId), 'otp message link')
 
-  await mockAdapters(db(), s.mock_message_mode).sms.sendOtp({ messageId, toPhone: o.phone, code })
+  try {
+    const route = otpRoute({ dev: isDevEnv(), sender: Deno.env.get('SEORAP_OTP_SENDER'), allow: Deno.env.get('SEORAP_REAL_SEND_PHONES') }, o.phone)
+    const sender = route === 'oneshot' ? oneshotOtp(db(), oneshotConfig()) : mockAdapters(db(), s.mock_message_mode).sms
+    await sender.sendOtp({ messageId, toPhone: o.phone, code })
+  } catch (e) {
+    console.error('otp send failed', e instanceof Error ? e.message : 'unknown')
+    throw new ApiError('UPSTREAM_FAILED', { reason: 'otp_send' })
+  }
   return { expiresAt, resendAt: new Date(now + s.otp_resend_seconds * 1000).toISOString() }
 }
 

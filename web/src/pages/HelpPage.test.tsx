@@ -40,19 +40,19 @@ describe('HelpPage', () => {
     render(<MemoryRouter initialEntries={['/help']}><Routes><Route path="/help" element={<HelpPage />} /></Routes></MemoryRouter>)
     expect(await screen.findByText('새 질문')).toBeTruthy()
     expect(screen.getByText('새 문의처')).toBeTruthy()
-    expect(screen.queryByText('문자가 안 와요')).toBeNull()
+    expect(screen.queryByText('인증번호가 안 와요')).toBeNull()
   })
   it('불러오기에 실패하면 기본 질문 5개를 그대로 보여 준다', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     render(<MemoryRouter initialEntries={['/help']}><Routes><Route path="/help" element={<HelpPage />} /></Routes></MemoryRouter>)
-    expect(await screen.findByText('문자가 안 와요')).toBeTruthy()
-    expect(screen.getByText('이런 문자는 서랍이 보내지 않아요')).toBeTruthy()
+    expect(await screen.findByText('인증번호가 안 와요')).toBeTruthy()
+    expect(screen.getByText('이런 메시지는 서랍이 보내지 않아요')).toBeTruthy()
   })
   // 최종 검토 ④: 불러오는 동안 기본 질문을 먼저 보이면, 관리자가 숨긴 질문이 잠깐 비친다
   it('불러오는 동안에는 기본 질문을 보이지 않는다', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
     render(<MemoryRouter initialEntries={['/help']}><Routes><Route path="/help" element={<HelpPage />} /></Routes></MemoryRouter>)
     expect(await screen.findByText('도움말')).toBeTruthy()
-    expect(screen.queryByText('문자가 안 와요')).toBeNull()
+    expect(screen.queryByText('인증번호가 안 와요')).toBeNull()
   })
 })

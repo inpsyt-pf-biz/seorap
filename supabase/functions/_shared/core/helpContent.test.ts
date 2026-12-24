@@ -59,7 +59,7 @@ Deno.test('parseHelpMarkdown: 짝 없는 별표와 이상한 주소는 글자 �
 Deno.test('defaultHelp: 지금 문구 5개와 받은 문의처', () => {
   const d = defaultHelp('문의: 톡톡')
   assertEquals(d.items.length, 5)
-  assertEquals(d.items[0].question, '문자가 안 와요')
+  assertEquals(d.items[0].question, '인증번호가 안 와요')
   assertEquals(d.items.every((i) => i.buttons.length === 0), true)
   assertEquals(d.contact, '문의: 톡톡')
 })
