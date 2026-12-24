@@ -41,7 +41,7 @@ Deno.test('받는 분: 화면 정보는 보낸 분(가린 이름)·검사명뿐�
   // 보낸 분 번호, 코드, 같은 주문의 다른 검사는 응답에 없다
   const raw = JSON.stringify(r.body)
   assert(!raw.includes('2020'), raw)
-  assertEquals(Object.keys(r.body).sort(), ['contact', 'launched', 'senderName', 'testName'])
+  assertEquals(Object.keys(r.body).sort(), ['contact', 'launched', 'mode', 'senderName', 'testName', 'verified'])
   const l = await link(voucherId)
   assertEquals([l.first_opened_at, l.code_exposed_at, l.first_launched_at], [null, null, null])
 })

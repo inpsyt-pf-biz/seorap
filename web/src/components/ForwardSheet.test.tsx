@@ -52,9 +52,9 @@ const open = (props: Partial<Parameters<typeof ForwardSheet>[0]> = {}) =>
 
 describe('ForwardSheet', () => {
   // 결과는 답한 사람의 것 (01-plan §0 11-17, 12-01 조각 ②): 전달할 때 제목 아래 한 줄로만 알린다
-  it('제목 아래에 "결과는 받는 분만 볼 수 있어요"', () => {
+  it('제목 아래에 "받는 분이 원하면 결과를 본인만 볼 수 있게 잠글 수 있어요"', () => {
     open()
-    expect(screen.getByText('결과는 받는 분만 볼 수 있어요')).toBeTruthy()
+    expect(screen.getByText('받는 분이 원하면 결과를 본인만 볼 수 있게 잠글 수 있어요')).toBeTruthy()
   })
   // 시트가 브라우저 전체 폭으로 퍼지지 않고, 주 컬럼 폭 안에서 가운데에 놓인다 (폰에서는 꽉 찬다)
   it('시트 바깥 틀은 주 컬럼 폭을 넘지 않고 가운데에 놓이며 윗모서리가 둥글다', () => {

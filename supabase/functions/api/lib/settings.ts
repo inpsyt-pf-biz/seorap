@@ -7,6 +7,8 @@ export const DEFAULTS = {
   otp_per_phone_hour: 5,
   otp_per_phone_day: 10,
   otp_lock_minutes: 15,
+  // 받는 분 잠금: 링크 하나로 하루에 보낼 수 있는 인증번호 수 (번호를 바꿔 가며 문자를 뿌리지 못하게)
+  lock_otp_per_link_day: 10,
   pin_max_attempts: 5,
   pin_set_window_min: 10,
   // 상담 신청서(B2): 신청서는 인증한 지 15분 안에 열고 45분 안에 낸다(민감정보라 공용 기기 노출을 줄인다)

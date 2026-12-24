@@ -5,7 +5,8 @@ import { type Block, type Inline, inline, parseHelpMarkdown } from './helpConten
 
 export type TermsBlock =
   | Block
-  | { kind: 'h2' | 'h3'; children: Inline[] }
+  | { kind: 'h2'; children: Inline[] }
+  | { kind: 'h3'; children: Inline[] }
   | { kind: 'table'; head: Inline[][]; rows: Inline[][][] }
 
 const HEADING = /^(#{1,3})\s+(.+)$/

@@ -6,6 +6,7 @@ import { forwardCancel, forwardCreate, forwardDirect, forwardResend } from './ha
 import { history } from './handlers/history.ts'
 import { intakeOrder } from './handlers/intake.ts'
 import { login } from './handlers/login.ts'
+import { lockRequest, lockVerify } from './handlers/lock.ts'
 import { logout } from './handlers/logout.ts'
 import { opsEmergencyMark, opsState, opsSwitch } from './handlers/ops.ts'
 import { otpRequest, otpVerify } from './handlers/otp.ts'
@@ -42,6 +43,9 @@ export const routes: Record<string, Handler> = {
   'POST forward/page': forwardPage,
   'POST forward/launch': forwardLaunch,
   'POST forward/code': forwardCode,
+  // 받는 분이 [나만 볼 수 있게 시작하기]를 골랐을 때 (12-24)
+  'POST forward/lock/request': lockRequest,
+  'POST forward/lock/verify': lockVerify,
   'GET help': help,
   'POST counsel/form': counselForm,
   'POST counsel/submit': counselSubmit,

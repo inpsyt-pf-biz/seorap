@@ -66,7 +66,9 @@ export type HistoryItem = {
 export type HistoryResponse = { items: HistoryItem[] }
 
 // 받는 분 1매 화면. 보낸 분 번호·같은 주문의 다른 검사·코드는 담지 않는다 (build-spec §4-7)
-export type ForwardPageResponse = { senderName: string; testName: string; launched: boolean; contact: string }
+// mode: choose = 아직 고르지 않음, open = 바로 시작함(링크만으로 열림), locked = 받는 분이 잠금. verified: 잠근 링크를 이 기기가 인증했는지
+export type ForwardMode = 'choose' | 'open' | 'locked'
+export type ForwardPageResponse = { senderName: string; testName: string; launched: boolean; contact: string; mode: ForwardMode; verified: boolean }
 // 도움말 (10-30): 상담 어드민에서 고친 질문·답(마크다운)·버튼·문의처(마크다운)
 export type HelpResponse = import('./helpContent.ts').HelpContent & { hasPrivacy?: boolean }
 export type LaunchResponse = { url: string }
