@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Box, Button, Divider, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
+import { Box, Button, Divider, Stack, ToggleButton, ToggleButtonGroup, Typography, useMediaQuery, useTheme } from '@mui/material'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
-import { birthText, bookingWhen, busyBlocks, firstWeek, isoDayText, methodFromPreference, slotIso, weekOf } from '@counsel-core/booking.ts'
+import { birthText, bookingWhen, busyBlocks, firstWeek, isoDayText, methodFromPreference, preferredMethodText, slotIso, splitSchedule, weekOf } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { SESSION_METHODS, methodLabel, type SessionMethod } from '@counsel-core/sessions.ts'
 import ConfirmBookingDialog from '../../components/center/ConfirmBookingDialog'
 import { guardianText } from '../../components/center/guardian'
-import PhoneButton from '../../components/center/PhoneButton'
+import PhoneButton, { Guardian } from '../../components/center/PhoneButton'
 import { Field, PageHead, Slot, Sub } from '../../components/center/ui'
 import WeekGrid, { STICKY_TOP, type Pick } from '../../components/center/WeekGrid'
 import type { CenterRequestDetail } from '../../lib/api'
@@ -25,6 +25,13 @@ export default function BookingView({ session: s, onConfirmed, onReload }: Props
   const booked = home.sessions.flatMap((x) => (x.status === 'confirmed' && x.scheduled_at ? [{ id: x.id, name: x.client_name ?? t('center.empty'), scheduledAt: x.scheduled_at }] : []))
   const at = pick ? slotIso(pick.day, pick.minutes) : null
   const ready = !!at && !!method
+  const { available, call } = splitSchedule(s.preferred_schedule, s.preferred_method)
+  // 창이 좁아 고객 정보가 시간표 위에 놓이면, 아래로 내려갔을 때 가능한 때가 보이지 않는다. 붙어 있는 일시 칸에 한 줄로 함께 보인다
+  const theme = useTheme()
+  const stacked = useMediaQuery(theme.breakpoints.between('md', 'lg'))
+  const help = at && !method ? t('booking.slotNoMethod')
+    : stacked && available ? <Box sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('todo.available')} {available}</Box>
+    : t(at ? 'booking.slotReady' : 'booking.slotNoneHelp')
 
   return (
     <Stack spacing={2}>
@@ -33,16 +40,17 @@ export default function BookingView({ session: s, onConfirmed, onReload }: Props
       <Box sx={{ position: { md: 'sticky' }, top: 0, zIndex: 2, minHeight: { md: STICKY_TOP }, bgcolor: tokens.surface[0], py: { md: 1 } }}>
         <Slot state={at ? 'pick' : 'none'}
           main={at ? [bookingWhen(at), methodLabel(method)].filter(Boolean).join(', ') : t('booking.slotNone')}
-          sub={!at ? t('booking.slotNoneHelp') : !method ? t('booking.slotNoMethod') : t('booking.slotReady')}
+          sub={help}
           right={<Button variant="contained" disabled={!ready} onClick={() => setAsking(true)}>{t('booking.confirm')}</Button>} />
       </Box>
       <Stack direction={{ xs: 'column', lg: 'row' }} sx={{ gap: 3 }}>
-        <Box sx={{ width: { lg: 256 }, flexShrink: 0 }}>
+        <Box sx={{ width: { lg: 256 }, flexShrink: 0, position: { lg: 'sticky' }, top: STICKY_TOP + 12, alignSelf: { lg: 'flex-start' } }}>
           <Stack direction="row" sx={{ maxWidth: { md: 256 } }}><PhoneButton contact={s} full /></Stack>
           <Box sx={{ mt: 1, display: { md: 'grid', lg: 'block' }, gridTemplateColumns: '1fr 1fr', columnGap: 3 }}>
-            <Field label={t('centerApp.guardianPlain')}>{guardianText(s)}</Field>
-            <Field label={t('todo.available')}>{s.preferred_schedule}</Field>
-            <Field label={t('todo.counsel')}>{[s.product_name, s.preferred_method].filter(Boolean).join(', ')}</Field>
+            <Field label={t('booking.callTime')}>{call}</Field>
+            <Field label={t('centerApp.guardianPlain')}>{guardianText(s) && <Guardian contact={s} />}</Field>
+            <Field label={t('todo.available')}>{available}</Field>
+            <Field label={t('todo.counsel')}>{[s.product_name, preferredMethodText(s.preferred_method)].filter(Boolean).join(', ')}</Field>
             <Field label={t('booking.birth')}>{birthText(s.client_birth)}</Field>
             <Field label={t('todo.note')} text>{s.note}</Field>
           </Box>

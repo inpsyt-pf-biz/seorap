@@ -57,10 +57,10 @@ export default function ConfirmBookingDialog({ session, center, scheduledAt, met
 
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{t('booking.dialogTitle', { name: session.client_name ?? '' })}</DialogTitle>
+      <DialogTitle>{session.client_name ? t('booking.dialogTitle', { name: session.client_name }) : t('booking.dialogTitleNoName')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          {error && <Alert severity="error" action={stale ? <Button size="small" color="inherit" onClick={onReload}>{t('booking.reload')}</Button> : undefined}>{errorText(error)}</Alert>}
+          {error && <Alert severity="error" action={stale ? <Button size="small" color="inherit" onClick={onReload}>{t('booking.reload')}</Button> : undefined}>{stale ? t('booking.stale') : errorText(error)}</Alert>}
           <Slot small state="pick" main={`${bookingWhen(scheduledAt)}, ${methodLabel(method)}`} />
           {say.length > 0 && (
             <Box sx={{ bgcolor: tokens.tone.warm.bg, borderRadius: tokens.radius.card, p: 2 }}>
@@ -71,7 +71,7 @@ export default function ConfirmBookingDialog({ session, center, scheduledAt, met
           <Box>
             <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5 }}>{t('booking.after')}</Typography>
             <Point>{t('booking.afterShare')}</Point>
-            {session.tests_pending && <Point>{t('booking.afterTest')}</Point>}
+            {session.tests_locked && <Point>{t('booking.afterTest')}</Point>}
           </Box>
         </Stack>
       </DialogContent>

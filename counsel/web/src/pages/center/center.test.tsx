@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { CounselError } from '@counsel-core/errors.ts'
 import App from '../../App'
 import { confirmCenterSession, getCenterHome, getCenterSession, type CenterDetail, type CenterHome } from '../../lib/api'
@@ -22,9 +22,9 @@ const booked = { id: 'b1', seq: 1, seq_count: 1, status: 'confirmed' as const, c
 const home = (over: Partial<CenterHome> = {}): CenterHome => ({
   center: { name: '마음숲 상담센터', phone: '02-0000-0001', address: '서울 가상구 1', operating_hours: '평일 10:00~19:00' }, hq_phone: '02-0000-0100', sessions: [request, booked], ...over,
 })
-const detail: CenterDetail = { ...request, version: 2, client_birth: '1994-03-11', tests_pending: true, events: [] }
+const detail: CenterDetail = { ...request, version: 2, client_birth: '1994-03-11', tests_pending: true, tests_locked: true, events: [] }
 const confirmed: CenterDetail = {
-  ...request, status: 'confirmed', version: 3, client_birth: null, tests_pending: true, scheduled_at: '2027-01-06T19:00:00+09:00', method: 'offline', reason: '진로가 고민이에요', expectation: null, counsel_field: null, tests: [],
+  ...request, status: 'confirmed', version: 3, client_birth: null, tests_pending: true, tests_locked: false, scheduled_at: '2027-01-06T19:00:00+09:00', method: 'offline', reason: '진로가 고민이에요', expectation: null, counsel_field: null, together: '연애 2년', tests: [],
   events: [{ id: 2, at: '2026-12-29T01:00:00Z', kind: 'status_changed', to_status: 'confirmed', to_scheduled_at: '2027-01-06T19:00:00+09:00', by_center: true }],
 }
 
@@ -32,9 +32,14 @@ const ctx = (hq: boolean): MyContext => ({
   user_id: 'u', display_name: '시험', caps: hq ? ['session.assign'] : ['session.book'],
   membership: { center_id: 'c', center_name: hq ? '인싸이트' : '마음숲 상담센터', is_headquarters: hq, role: hq ? 'hq_manager' : 'center_scheduler' },
 })
-const open = (path: string, state: SessionState = { status: 'ready', ctx: ctx(false) }) => render(
-  <SessionContext value={{ state, signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></SessionContext>,
+const Address = () => { const at = useLocation(); return <output>{at.pathname + at.search}</output> }
+const app = (path: string, state: SessionState) => (
+  <SessionContext value={{ state, signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={[path]}><App /><Address /></MemoryRouter></SessionContext>
 )
+const ready = (hq: boolean): SessionState => ({ status: 'ready', ctx: ctx(hq) })
+const open = (path: string, state: SessionState = ready(false)) => render(app(path, state))
+const address = () => document.querySelector('output')!.textContent
+const comeBack = () => fireEvent(document, new Event('visibilitychange'))
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true, toFake: ['Date'] })
@@ -72,6 +77,24 @@ describe('들어가는 길', () => {
     open('/center/sessions/r1', { status: 'signedOut' })
     expect(screen.getByRole('button', { name: '로그인' })).toBeTruthy()
   })
+  it('로그인하면 열려던 주소로 거르기 값까지 그대로 돌아간다', () => {
+    const { rerender } = open('/admin/counsel/purchases?stage=__todo__', { status: 'signedOut' })
+    expect(address()).toBe('/login')
+    rerender(app('/', ready(true)))
+    expect(address()).toBe('/admin/counsel/purchases?stage=__todo__')
+  })
+  it('로그아웃을 눌러 나갔으면 다음 사람은 보던 상담이 아니라 첫 화면에서 시작한다', async () => {
+    const { rerender } = open('/center/sessions/r1')
+    await screen.findByText('시간을 골라 주세요')
+    rerender(app('/', { status: 'signedOut', byUser: true }))
+    expect(address()).toBe('/login')
+    rerender(app('/', ready(false)))
+    expect(address()).toBe('/center')
+  })
+  it('비밀번호는 맞는데 내 정보를 읽지 못했으면 로그인 화면에서 알린다', () => {
+    open('/login', { status: 'error' })
+    expect(screen.getByText('잠시 문제가 생겼어요. 잠시 후 다시 시도해 주세요')).toBeTruthy()
+  })
 })
 
 describe('할 일', () => {
@@ -88,7 +111,32 @@ describe('할 일', () => {
     vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [], hq_phone: null }))
     open('/center')
     expect(await screen.findByText('인싸이트가 예약을 요청하면 여기에 나와요')).toBeTruthy()
+    expect(screen.queryByText('고객에게 전화해 일정을 잡아 주세요')).toBeNull()
     expect(screen.queryByText('막히는 것이 있으면')).toBeNull()
+  })
+  it('인싸이트가 취소한 상담은 그날까지 취소됐다고 보인다. 일시를 정하기 전에 취소된 건은 뺀다', async () => {
+    const gone = { id: 'x', seq: 1, seq_count: 1, status: 'cancelled' as const, client_name: '최하은', scheduled_at: '2027-01-07T15:00:00+09:00', method: 'offline' }
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [booked, gone, { ...gone, id: 'y', client_name: '요청취소', scheduled_at: null }, { ...gone, id: 'z', client_name: '지난취소', scheduled_at: '2026-12-28T15:00:00+09:00' }] }))
+    open('/center')
+    const row = within((await screen.findByText('1월 7일(목) 오후 3시')).closest('li')!)
+    expect(row.getByText('취소됐어요')).toBeTruthy()
+    expect(row.getByText('최하은, 대면')).toBeTruthy()
+    expect(screen.getAllByText('취소됐어요')).toHaveLength(1)
+    expect(screen.queryByText(/요청취소|지난취소/)).toBeNull()
+  })
+  it('한 고객의 상담이 두 번이어도 전화할 고객은 한 명으로 센다', async () => {
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [{ ...request, seq_count: 2 }, { ...request, id: 'r2', seq: 2, seq_count: 2 }] }))
+    open('/center')
+    expect(await screen.findByText('12월 29일(화), 전화할 고객이 1명 있어요')).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: '일정 잡기' })).toHaveLength(2)
+  })
+  it('전화하기 편한 때를 따로 보이고, 보호자 번호가 따로 있으면 그 번호도 바로 쓸 수 있다', async () => {
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [{ ...request, preferred_schedule: '평일 저녁 / 상관없음 / 연락: 평일 오전', preferred_method: '상관없음', guardian_name: '김보호', guardian_phone: '010-0000-2842' }] }))
+    open('/center')
+    const card = within((await screen.findByText('김서연')).closest('li')!)
+    for (const text of ['평일 오전', '평일 저녁', 'STS 커플 기질검사, 대면과 비대면 모두 괜찮아요']) expect(card.getByText(text)).toBeTruthy()
+    expect(card.getByRole('button', { name: '010-0000-2841 번호 복사' })).toBeTruthy()
+    expect(card.getByRole('button', { name: '010-0000-2842 번호 복사' })).toBeTruthy()
   })
 })
 
@@ -109,8 +157,36 @@ describe('시간 정하기', () => {
     expect(confirmCenterSession).toHaveBeenCalledWith('r1', 2, '2027-01-06T19:00:00+09:00', 'offline')
     expect(screen.getByText('대면, 인싸이트에 공유했어요')).toBeTruthy()
     expect(screen.getByText('진로가 고민이에요')).toBeTruthy()
+    expect(screen.getByText('연애 2년')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '김서연' }))
     expect(screen.getByText('서울 가상구 1')).toBeTruthy()
     expect(screen.getByText('1월 5일(화) 오후 4시까지')).toBeTruthy()
+  })
+  it('확정은 됐는데 다시 읽기가 실패하면, 확정된 것을 알리고 새로 불러오게 한다', async () => {
+    open('/center/sessions/0b8f1c2e-0000-4000-8000-000000000001')
+    await pickSeven()
+    fireEvent.click(button('확정하기'))
+    vi.mocked(getCenterSession).mockRejectedValueOnce(new Error('network')).mockResolvedValue(confirmed)
+    fireEvent.click(await screen.findByRole('button', { name: '확정하고 공유하기' }))
+    expect(await screen.findByText('예약은 확정됐어요. 내용을 불러오지 못했으니 새로 불러와 주세요')).toBeTruthy()
+    fireEvent.click(button('새로 불러오기'))
+    expect(await screen.findByText('예약을 확정했어요. 인싸이트에도 바로 공유됐어요')).toBeTruthy()
+    expect(confirmCenterSession).toHaveBeenCalledTimes(1)
+  })
+  it('검사가 이미 열려 있으면 시작할 수 있다고 말하지 않고, 다 마쳤으면 검사 이야기를 하지 않는다', async () => {
+    vi.mocked(getCenterSession).mockResolvedValue({ ...detail, tests_locked: false } as CenterDetail)
+    const { unmount } = open('/center/sessions/r1')
+    await pickSeven()
+    fireEvent.click(button('확정하기'))
+    expect(await screen.findByText('검사는 1월 3일(일)까지 마쳐 주세요')).toBeTruthy()
+    expect(screen.queryByText('고객이 검사를 시작할 수 있어요')).toBeNull()
+    unmount()
+    vi.mocked(getCenterSession).mockResolvedValue({ ...detail, client_name: null, tests_locked: false, tests_pending: false } as CenterDetail)
+    open('/center/sessions/r1')
+    await pickSeven()
+    fireEvent.click(button('확정하기'))
+    expect(await screen.findByRole('dialog', { name: '이 일정으로 확정할까요?' })).toBeTruthy()
+    expect(screen.queryByText(/검사는/)).toBeNull()
   })
   it('희망 방식이 분명하지 않으면 방식도 골라야 확정할 수 있다. 비대면이면 주소를 말하지 않는다', async () => {
     vi.mocked(getCenterSession).mockResolvedValue({ ...detail, preferred_method: '상관없음' } as CenterDetail)
@@ -141,15 +217,51 @@ describe('시간 정하기', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' })
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('1월 4일(월) 오전 9시 30분'))
   })
+  it('옮겨 간 주의 시간표에 그 시각이 없으면 고를 수 있는 첫 칸으로 간다', async () => {
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [request, { ...booked, scheduled_at: '2027-01-02T07:00:00+09:00' }] }))
+    open('/center/sessions/r1')
+    await screen.findByText('정한 시간을 눌러 주세요')
+    const early = cell('1월 3일(일) 오전 8시')
+    early.focus()
+    fireEvent.keyDown(early, { key: 'ArrowRight' })
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('1월 4일(월) 오전 9시'))
+  })
+  it('창을 보다 돌아오면 다시 읽되 고르던 시간은 그대로 두고, 읽기가 실패해도 보던 화면을 지키며, 다른 센터로 넘어갔으면 알린다', async () => {
+    open('/center/sessions/r1')
+    await pickSeven()
+    vi.mocked(getCenterSession).mockResolvedValue({ ...detail, version: 5, note: '새로 남긴 말' } as CenterDetail)
+    comeBack()
+    expect(await screen.findByText('새로 남긴 말')).toBeTruthy()
+    expect(screen.getByText('1월 6일(수) 오후 7시, 대면')).toBeTruthy()
+    vi.mocked(getCenterSession).mockRejectedValue(new Error('network'))
+    comeBack()
+    await waitFor(() => expect(getCenterSession).toHaveBeenCalledTimes(3))
+    expect(screen.getByText('1월 6일(수) 오후 7시, 대면')).toBeTruthy()
+    vi.mocked(getCenterSession).mockRejectedValue(new CounselError('NOT_FOUND'))
+    comeBack()
+    expect(await screen.findByText(/상담을 찾을 수 없어요/)).toBeTruthy()
+  })
   it('그사이 인싸이트가 바꾼 건이면 확정하지 않고 새로 불러오게 한다', async () => {
     vi.mocked(confirmCenterSession).mockRejectedValue(new CounselError('VERSION_CONFLICT'))
     open('/center/sessions/r1')
     await pickSeven()
     fireEvent.click(button('확정하기'))
     fireEvent.click(await screen.findByRole('button', { name: '확정하고 공유하기' }))
-    fireEvent.click(await screen.findByRole('button', { name: '새로 불러오기' }))
+    expect(await screen.findByText('그사이 이 상담의 내용이 바뀌었어요. 새로 불러온 뒤 다시 확인해 주세요')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '새로 불러오기' }))
     await waitFor(() => expect(getCenterSession).toHaveBeenCalledTimes(2))
     expect(await screen.findByText('시간을 골라 주세요')).toBeTruthy()
+  })
+})
+
+describe('확정된 상담', () => {
+  it('열어 둔 사이 인싸이트가 일시를 바꾸면, 돌아왔을 때 새 일시가 보인다', async () => {
+    vi.mocked(getCenterSession).mockResolvedValue(confirmed)
+    open('/center/sessions/r1')
+    expect(await screen.findByText('1월 6일(수) 오후 7시')).toBeTruthy()
+    vi.mocked(getCenterSession).mockResolvedValue({ ...confirmed, scheduled_at: '2027-01-08T19:00:00+09:00' } as CenterDetail)
+    comeBack()
+    expect(await screen.findByText('1월 8일(금) 오후 7시')).toBeTruthy()
   })
 })
 

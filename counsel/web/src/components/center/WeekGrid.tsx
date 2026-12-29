@@ -24,6 +24,7 @@ type Props = {
 
 // 위에 붙어 따라오는 일시 칸(BookingView)의 높이. 요일 줄은 그 바로 아래에 붙는다
 export const STICKY_TOP = 134
+const DAY_ROW = 52
 const HOUR = 48
 const LABEL = 72
 const line = `1px solid ${tokens.surface[200]}`
@@ -46,7 +47,11 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
   const first = days.flatMap((day) => slots.map((minutes) => ({ day, minutes }))).find((c) => canPick(c.day, c.minutes, now))
   const entry = pick && days.includes(pick.day) ? pick : first
 
-  const focusCell = (p: Pick) => cells.current?.querySelector<HTMLButtonElement>(`[data-cell="${p.day}|${p.minutes}"]`)?.focus()
+  // 옮겨 간 주의 시간표에 그 시각이 없으면 Tab 으로 들어오는 칸에 둔다
+  const focusCell = (p: Pick) => {
+    const find = (q: string) => cells.current?.querySelector<HTMLButtonElement>(q)
+    ;(find(`[data-cell="${p.day}|${p.minutes}"]`) ?? find('[data-cell][tabindex="0"]'))?.focus()
+  }
   useEffect(() => {
     if (!focusNext.current) return
     focusCell(focusNext.current)
@@ -94,7 +99,7 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
           <Stack direction="row" sx={{ bgcolor: tokens.surface[50], borderBottom: line, borderRadius: `${tokens.radius.card} ${tokens.radius.card} 0 0`, position: { md: 'sticky' }, top: STICKY_TOP, zIndex: 1 }}>
             <Box sx={{ width: LABEL, flexShrink: 0 }} />
             {days.map((day) => (
-              <Box key={day} sx={{ flex: 1, height: 52, borderLeft: line, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: day < today ? 'text.disabled' : undefined }}>
+              <Box key={day} sx={{ flex: 1, height: DAY_ROW, borderLeft: line, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: day < today ? 'text.disabled' : undefined }}>
                 <Box sx={{ fontSize: 14, fontWeight: 700 }}>{Number(day.slice(8))}일 {weekdayText(day)}</Box>
                 {day === today && <Box sx={{ fontSize: 12, fontWeight: 600, color: tokens.teal[700] }}>{t('booking.today')}</Box>}
               </Box>
@@ -102,7 +107,7 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
           </Stack>
           <Box ref={cells} role="group" aria-label={t('booking.pick')} onKeyDown={onKeyDown} sx={{
             position: 'relative', display: 'flex',
-            '& button': { display: 'block', width: '100%', height: HOUR / 2, p: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit' },
+            '& button': { display: 'block', width: '100%', height: HOUR / 2, p: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit', scrollMarginTop: STICKY_TOP + DAY_ROW + 4 },
             '& button[data-half="0"]': { borderTop: line },
             '& button[data-half="1"]': { borderTop: `1px dotted ${tokens.surface[300]}` },
             '& button:hover:not(:disabled)': { bgcolor: tokens.teal[100] },
@@ -133,10 +138,11 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
                 {busy.filter((b) => b.day === day).map((b) => (
                   <Box key={b.id} aria-hidden sx={{
                     position: 'absolute', pointerEvents: 'none', top: ((b.minutes - top) / 60) * HOUR + 2, height: (SESSION_MINUTES / 60) * HOUR - 4,
-                    left: `calc(${(b.lane / b.lanes) * 100}% + 3px)`, width: `calc(${100 / b.lanes}% - 6px)`, borderRadius: '6px', px: 0.5,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 700,
-                    bgcolor: tokens.tone.neutral.bg, color: tokens.tone.neutral.fg,
-                  }}>{b.name}</Box>
+                    left: `calc(${(b.lane / b.lanes) * 100}% + 3px)`, width: `calc(${100 / b.lanes}% - 6px)`, borderRadius: '6px',
+                    display: 'flex', fontSize: b.lanes > 1 ? 12 : 13, fontWeight: 700, lineHeight: '20px', bgcolor: tokens.tone.neutral.bg, color: tokens.tone.neutral.fg,
+                    // 고른 칸이 이름을 덮으면 남은 반쪽으로 옮긴다
+                    alignItems: pick?.day !== day ? 'center' : pick.minutes === b.minutes ? 'flex-end' : pick.minutes === b.minutes + SLOT_MINUTES ? 'flex-start' : 'center',
+                  }}><Box sx={{ width: '100%', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}</Box></Box>
                 ))}
                 {pick?.day === day && (
                   <Box aria-hidden sx={{

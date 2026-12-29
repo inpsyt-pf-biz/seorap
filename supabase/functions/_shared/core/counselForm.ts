@@ -69,6 +69,8 @@ export type AnswerValue = string | string[] | boolean | AvailabilityAnswer
 export type Answers = Record<string, unknown>
 
 export const LIMITS = { short: 200, long: 2000 }
+// 상담 원장의 칸이 문항보다 짧은 것. 넘으면 원장이 신청을 통째로 거부하고 그 내용을 DB 로그에 남기므로 여기서 먼저 알린다
+const LEDGER_MAX: Partial<Record<StandardField, number>> = { client_name: 50, client_birth: 30, residence: 100, preferred_method: 50 }
 const INPUT_TYPES: FieldType[] = ['consent', 'short', 'long', 'single', 'multi', 'date', 'availability']
 export const takesAnswer = (f: FormField) => INPUT_TYPES.includes(f.type)
 
@@ -135,7 +137,7 @@ function checkOne(f: FormField, v: unknown): AnswerProblem | null {
     case 'consent': return typeof v === 'boolean' ? null : 'format'
     case 'short': case 'long':
       if (typeof v !== 'string') return 'format'
-      return v.trim().length > LIMITS[f.type] ? 'too_long' : null
+      return v.trim().length > Math.min(LIMITS[f.type], (f.mapsTo && LEDGER_MAX[f.mapsTo]) ?? Infinity) ? 'too_long' : null
     case 'date': return typeof v === 'string' && isDate(v.trim()) ? null : 'format'
     case 'single': case 'multi': {
       const list = f.type === 'single' ? [v] : v

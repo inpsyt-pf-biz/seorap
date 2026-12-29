@@ -101,7 +101,7 @@ export function requestBlockText(b: RequestBlock): string {
   return t(`assign.block.${b}` as CopyKey)
 }
 
-// '3회차는 요청할 수 없어요(신청서 없음 2, 전화번호 없음 1)'
+// '상담 3건은 요청할 수 없어요(신청서 없음 2, 전화번호 없음 1)'
 export function blockedText(list: { reason: RequestBlock; count: number }[]): string {
   return t('assign.blocked', {
     n: list.reduce((sum, x) => sum + x.count, 0),

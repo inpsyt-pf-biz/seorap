@@ -1,6 +1,6 @@
 import { assertEquals } from '@std/assert'
 import {
-  birthText, busyBlocks, canPick, changeUntil, dayText, firstWeek, gridHours, methodFromPreference, minutesText, mondayOf, overlaps, slotIso, slotOf, testDue, weekOf, weekText,
+  birthText, busyBlocks, canPick, changeUntil, dayText, firstWeek, gridHours, methodFromPreference, minutesText, mondayOf, overlaps, preferredMethodText, slotIso, slotOf, splitSchedule, testDue, weekOf, weekText,
 } from './booking.ts'
 
 Deno.test('주: 월요일부터 일요일까지, 해가 바뀌어도 이어진다', () => {
@@ -37,6 +37,15 @@ Deno.test('상담 방식의 처음 값: 하나만 적혔을 때만 정한다', (
   assertEquals([null, '', '상관없음', '대면, 비대면', '대면 또는 화상'].map(methodFromPreference), ['', '', '', '', ''])
 })
 
+Deno.test('서랍이 넘긴 가능한 때 한 줄에서 상담 방식을 빼고 전화하기 편한 때를 떼어 낸다', () => {
+  assertEquals(splitSchedule('평일 저녁, 토요일 오전 / 1월 6일부터 / 상관없음 / 연락: 평일 저녁', '상관없음'), { available: '평일 저녁, 토요일 오전, 1월 6일부터', call: '평일 저녁' })
+  assertEquals(splitSchedule('평일 저녁 / 연락: 상관없음', null), { available: '평일 저녁', call: '언제든 괜찮아요' })
+  // 직접 적은 글은 그대로 둔다. 방식과 같은 말이어도 가능한 때로 적은 것이다
+  assertEquals(splitSchedule('상관없음', '상관없음'), { available: '상관없음', call: null })
+  assertEquals([splitSchedule(null, null), splitSchedule('', '대면')], [{ available: null, call: null }, { available: null, call: null }])
+  assertEquals(['상관없음', '화상', null].map(preferredMethodText), ['대면과 비대면 모두 괜찮아요', '화상', null])
+})
+
 Deno.test('고객에게 말할 기한: 지났으면 말하지 않는다', () => {
   const at = '2027-01-06T19:00:00+09:00'
   assertEquals(testDue(at, new Date('2027-01-03T23:00:00+09:00')), '1월 3일(일)')
@@ -59,4 +68,6 @@ Deno.test('시간표 시각: 평소 오전 9시부터 오후 9시 줄까지, 밖
   const ends = (h: number[]) => [h[0], h.at(-1)]
   assertEquals(ends(gridHours([])), [9, 21])
   assertEquals(ends(gridHours([{ minutes: 7 * 60 + 30 }, { minutes: 22 * 60 }])), [7, 22])
+  // 오후 9시 30분 상담은 10시 30분에 끝난다. 자정은 넘기지 않는다
+  assertEquals([ends(gridHours([{ minutes: 21 * 60 + 30 }])), ends(gridHours([{ minutes: 23 * 60 + 30 }]))], [[9, 22], [9, 23]])
 })

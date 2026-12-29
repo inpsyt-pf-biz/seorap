@@ -307,10 +307,10 @@ export type CenterItem = CenterRequested | CenterBooked | (CenterItemBase & { st
 export type CenterHome = { center: CenterInfo; hq_phone: string | null; sessions: CenterItem[] }
 
 export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; by_center: boolean }
-type CenterVisitBase = CenterItemBase & CenterRequest & { version: number; client_birth: string | null; tests_pending: boolean; events: CenterEvent[] }
+type CenterVisitBase = CenterItemBase & CenterRequest & { version: number; client_birth: string | null; tests_pending: boolean; tests_locked: boolean; events: CenterEvent[] }
 export type CenterRequestDetail = CenterVisitBase & { status: 'requested' }
 export type CenterBookedDetail = CenterVisitBase & {
-  status: 'confirmed' | 'completed'; reason: string | null; expectation: string | null; counsel_field: string | null
+  status: 'confirmed' | 'completed'; reason: string | null; expectation: string | null; counsel_field: string | null; together: string | null
   tests: Pick<PurchaseTest, 'test_name' | 'unit_no' | 'exam_status'>[]
 }
 export type CenterCancelledDetail = CenterItemBase & { status: 'cancelled'; version: number }

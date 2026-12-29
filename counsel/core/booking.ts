@@ -1,6 +1,7 @@
 // 센터가 고객과 통화하며 상담 일시를 정할 때 쓰는 규칙. 날짜는 한국 날짜 'YYYY-MM-DD' 글자, 시각은 0시부터 센 분으로 다룬다.
 import { bookingWhen, testDueDay } from '../../supabase/functions/_shared/core/counselBooking.ts'
 import { formatKstDate, formatKstDateTime } from '../../supabase/functions/_shared/core/time.ts'
+import { t } from './copy.ko.ts'
 import { addDays } from './dateRange.ts'
 import { EXAM_DUE_DAYS } from './purchases.ts'
 import type { SessionMethod } from './sessions.ts'
@@ -14,6 +15,7 @@ export const GRID_HOURS = Array.from({ length: 13 }, (_, i) => i + 9)
 // 1년 뒤까지만 잡을 수 있다(DB 함수와 같다)
 export const MAX_DAYS_AHEAD = 365
 
+const CALL = '연락: '
 const WD = ['일', '월', '화', '수', '목', '금', '토']
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay()
 
@@ -67,6 +69,20 @@ export function methodFromPreference(text: string | null): SessionMethod | '' {
   return online === offline ? '' : online ? 'online' : 'offline'
 }
 
+// 신청서에 적힌 상담 방식. 둘 다 된다는 답은 무엇이 상관없는지 드러나게 풀어 쓴다
+export const preferredMethodText = (text: string | null): string | null => (/^상관\s?없음$/.test(text?.trim() ?? '') ? t('booking.anyMethod') : text)
+
+// 서랍 신청서는 가능한 때를 '평일 저녁 / 1월 6일부터 / 상관없음 / 연락: 평일 저녁' 한 줄로 넘긴다(core/counselForm.ts 의 summarizeAvailability).
+// 상담 방식은 따로 보이므로 빼고, 전화하기 편한 때는 떼어 낸다
+export function splitSchedule(text: string | null, method: string | null): { available: string | null; call: string | null } {
+  const [first = '', ...rest] = (text ?? '').split(' / ')
+  const call = rest.find((x) => x.startsWith(CALL))?.slice(CALL.length) ?? null
+  return {
+    available: [first, ...rest.filter((x) => !x.startsWith(CALL) && x !== method)].filter(Boolean).join(', ') || null,
+    call: call === '상관없음' ? t('booking.anyTime') : call,
+  }
+}
+
 // 고객에게 말할 검사 마감일(상담 3일 전). 이미 지났으면 null
 export function testDue(iso: string, now: Date): string | null {
   return addDays(formatKstDate(iso), -EXAM_DUE_DAYS) < kstToday(now) ? null : testDueDay(iso)
@@ -98,11 +114,10 @@ export function busyBlocks(list: { id: string; name: string; scheduledAt: string
   return blocks
 }
 
-// 평소 시각 밖에 잡힌 상담이 있으면 그 시각까지 시간표를 늘린다
+// 평소 시각 밖에 잡힌 상담이 있으면 시작부터 끝까지 다 보이게 시간표를 늘린다
 export function gridHours(blocks: { minutes: number }[]): number[] {
-  const at = blocks.map((b) => Math.floor(b.minutes / 60))
-  const from = Math.min(GRID_HOURS[0], ...at)
-  const to = Math.max(GRID_HOURS[GRID_HOURS.length - 1], ...at)
+  const from = Math.min(GRID_HOURS[0], ...blocks.map((b) => Math.floor(b.minutes / 60)))
+  const to = Math.min(23, Math.max(GRID_HOURS[GRID_HOURS.length - 1], ...blocks.map((b) => Math.floor((b.minutes + SESSION_MINUTES - 1) / 60))))
   return Array.from({ length: to - from + 1 }, (_, i) => from + i)
 }
 

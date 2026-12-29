@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Box, Chip, IconButton, Stack, Typography } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import { Link } from 'react-router-dom'
@@ -44,12 +44,14 @@ export function Row({ label, children }: { label: string; children: ReactNode })
 
 const STATUS_TONE: Partial<Record<SessionStatus, Tone>> = { requested: T.warm, confirmed: T.teal }
 
-// 화면 머리: 돌아가기, 고객 이름, 상태
+// 화면 머리: 돌아가기, 고객 이름, 상태. 상담을 열거나 확정해 화면이 바뀌면 여기로 초점을 옮겨, 맨 위부터 보이고 낭독기도 새 화면을 읽게 한다
 export function PageHead({ name, status, seq, seqCount, right }: { name: string | null; status: SessionStatus; seq: number; seqCount: number; right?: ReactNode }) {
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => title.current?.focus(), [])
   return (
     <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, minHeight: 44, flexWrap: 'wrap' }}>
       <IconButton component={Link} to="/center" edge="start" aria-label={t('centerApp.back')}><ArrowBackIcon /></IconButton>
-      <Typography variant="h5" component="h1">{name ?? t('center.empty')}</Typography>
+      <Typography ref={title} tabIndex={-1} variant="h5" component="h1" sx={{ outline: 'none' }}>{name ?? t('center.empty')}</Typography>
       {seqCount > 1 && <Tag>{t('centerApp.seq', { n: seq })}</Tag>}
       <Tag tone={STATUS_TONE[status]}>{sessionStatusLabel(status)}</Tag>
       <Box sx={{ flex: 1 }} />

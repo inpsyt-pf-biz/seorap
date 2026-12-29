@@ -102,7 +102,7 @@ begin
   if not found then
     raise exception using errcode = 'P0001', message = 'COUNSEL:NOT_FOUND';
   end if;
-  if s.version <> p_version then
+  if s.version is distinct from p_version then
     raise exception using errcode = 'P0001', message = 'COUNSEL:VERSION_CONFLICT';
   end if;
   if char_length(v_reason) > 500 or (p_method is not null and p_method not in ('offline', 'online')) then
@@ -251,7 +251,7 @@ begin
 end
 $$;
 
--- 8) 센터 상세. 신청한 이유·기대하는 점·상담 주제와 검사 상태는 확정한 뒤에만 붙는다(그 전에는 칸 이름도 없다).
+-- 8) 센터 상세. 신청한 이유·기대하는 점·상담 주제·만난 기간과 검사 상태는 확정한 뒤에만 붙는다(그 전에는 칸 이름도 없다).
 --    복용 약물·진단명, 유입 경로, 정산, 주문자, 본사 메모, 결과지 주소, 이전 센터의 기록은 어느 때에도 담지 않는다.
 create function counsel.rpc_center_session(p_session_id uuid) returns jsonb
 language plpgsql security definer set search_path = ''
@@ -262,6 +262,9 @@ declare
   p counsel.purchases%rowtype;
   v jsonb;
   v_from bigint;
+  v_extra jsonb;
+  v_left boolean;
+  v_locked boolean;
 begin
   perform counsel_private._require_center_booking();
   select * into s from counsel.sessions x where x.id = p_session_id;
@@ -281,14 +284,19 @@ begin
   end if;
 
   v_from := counsel_private._center_request_event(s);
+  select x.extra into v_extra from counsel.application_answers x where x.purchase_id = s.purchase_id;
+  select count(*) filter (where x.exam_status <> 'completed') > 0 into v_left
+  from counsel.purchase_tests x where x.purchase_id = s.purchase_id and x.exam_status <> 'deleted' having count(*) > 0;
+  -- 서랍에서 신청한 구매 건은 확정(또는 완료)된 회차가 하나라도 있어야 검사가 열린다(서랍 core/counselBooking.ts). 이미 다 마쳤으면 열 것이 없다
+  v_locked := v_extra is not null and v_left is not false
+    and not exists (select 1 from counsel.sessions x where x.purchase_id = s.purchase_id and x.status in ('confirmed', 'completed'));
   v := v || jsonb_build_object(
     'client_phone', a.client_phone, 'client_birth', a.client_birth, 'guardian_name', a.guardian_name, 'guardian_phone', a.guardian_phone,
     'submitted_at', coalesce(a.submitted_at, p.created_at), 'product_name', coalesce(p.product_name, a.test_name),
     'preferred_schedule', a.preferred_schedule, 'preferred_method', a.preferred_method,
     'note', (select e.note from counsel.session_events e where e.id = v_from),
-    -- 상담 전에 해야 할 검사가 남았는지. 서랍에서 신청한 건은 예약이 확정돼야 검사가 열린다
-    'tests_pending', s.status = 'requested' and exists (select 1 from counsel.application_answers x where x.purchase_id = s.purchase_id)
-      or exists (select 1 from counsel.purchase_tests x where x.purchase_id = s.purchase_id and x.exam_status in ('unused', 'in_progress')),
+    -- 상담 전에 해야 할 검사가 남았는지, 이 예약을 확정하면 그 검사가 열리는지
+    'tests_pending', v_locked or coalesce(v_left, false), 'tests_locked', v_locked,
     'events', (
       select coalesce(jsonb_agg(jsonb_build_object(
         'id', e.id, 'at', e.at, 'kind', e.kind, 'to_status', e.to_status, 'to_scheduled_at', e.to_scheduled_at,
@@ -299,7 +307,10 @@ begin
   );
   if s.status in ('confirmed', 'completed') then
     v := v || jsonb_build_object(
-      'reason', a.reason, 'expectation', a.expectation, 'counsel_field', a.counsel_field,
+      'reason', a.reason, 'expectation', a.expectation,
+      -- 서랍 신청서는 주제와 만난 기간을 원장 칸이 아니라 추가 답변에 담는다. 문항 이름으로 이 둘만 고른다
+      'counsel_field', coalesce(a.counsel_field, (select x->>'value' from jsonb_array_elements(v_extra) x where x->>'id' = 'topics' limit 1)),
+      'together', (select x->>'value' from jsonb_array_elements(v_extra) x where x->>'id' = 'dating' limit 1),
       'tests', (
         select coalesce(jsonb_agg(jsonb_build_object('test_name', x.test_name, 'unit_no', x.unit_no, 'exam_status', x.exam_status)
           order by x.unit_no, x.created_at, x.id), '[]'::jsonb)

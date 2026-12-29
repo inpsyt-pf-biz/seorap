@@ -5,7 +5,8 @@ export type MyContext = { user_id: string; display_name: string | null; membersh
 
 export type SessionState =
   | { status: 'loading' }
-  | { status: 'signedOut' }
+  // byUser: 로그아웃을 눌러 나갔다. 다음에 들어오는 사람은 보던 주소가 아니라 첫 화면에서 시작한다
+  | { status: 'signedOut'; byUser?: boolean }
   | { status: 'error' }
   | { status: 'ready'; ctx: MyContext }
 

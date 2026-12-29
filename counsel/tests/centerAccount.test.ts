@@ -81,8 +81,8 @@ const LIST_BASE = ['client_name', 'id', 'method', 'scheduled_at', 'seq', 'seq_co
 const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'guardian_name', 'guardian_phone', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
 const LIST_CONFIRMED = [...LIST_BASE, 'tests_left', 'tests_total'].sort()
 const DETAIL_CANCELLED = [...LIST_BASE, 'version'].sort()
-const DETAIL_REQUESTED = [...LIST_REQUESTED, 'client_birth', 'events', 'tests_pending', 'version'].sort()
-const DETAIL_CONFIRMED = [...DETAIL_REQUESTED, 'counsel_field', 'expectation', 'reason', 'tests'].sort()
+const DETAIL_REQUESTED = [...LIST_REQUESTED, 'client_birth', 'events', 'tests_locked', 'tests_pending', 'version'].sort()
+const DETAIL_CONFIRMED = [...DETAIL_REQUESTED, 'counsel_field', 'expectation', 'reason', 'tests', 'together'].sort()
 
 Deno.test({
   name: 'counsel 센터 공용 계정',
@@ -196,7 +196,7 @@ Deno.test({
           { p_action: 'cancel' }, { p_action: 'complete' }, { p_action: 'unable' }, { p_action: 'reschedule' }, { p_action: null },
         ]
         for (const over of bad) assertEquals(code(await book(one, s.id, over)), 'COUNSEL:INVALID_INPUT', JSON.stringify(over))
-        assertEquals(code(await book(one, s.id, { p_version: 99 })), 'COUNSEL:VERSION_CONFLICT')
+        for (const p_version of [99, null]) assertEquals(code(await book(one, s.id, { p_version })), 'COUNSEL:VERSION_CONFLICT')
         assertEquals((await sql`select status from counsel.sessions where id = ${s.id}`)[0].status, 'requested')
 
         assertEquals((await book(one, s.id)).data, await versionOf(s.id))
@@ -231,7 +231,7 @@ Deno.test({
         assertEquals([row!.tests_total, row!.tests_left], [2, 1])
         const d = (await detail(one, s.id)).data
         assertEquals(keys(d), DETAIL_CONFIRMED)
-        assertEquals([d.reason, d.expectation, d.counsel_field], ['비밀이유', '비밀기대', '비밀주제'])
+        assertEquals([d.reason, d.expectation, d.counsel_field, d.together], ['비밀이유', '비밀기대', '비밀주제', null])
         assertEquals(d.tests, [{ test_name: '시험검사', unit_no: 1, exam_status: 'completed' }, { test_name: '시험검사', unit_no: 2, exam_status: 'unused' }])
         assertEquals(d.events.map((e: { to_status: string; by_center: boolean }) => [e.to_status, e.by_center]), [['confirmed', true], ['requested', false]])
         const text = JSON.stringify(d)
@@ -240,6 +240,31 @@ Deno.test({
         await hqUpdate(s.id, 'complete')
         assertEquals(keys((await detail(one, s.id)).data), DETAIL_CONFIRMED)
         assertEquals(code(await detail(two, s.id)), 'COUNSEL:NOT_FOUND')
+      })
+
+      await t.step('서랍 신청서: 확정 전에는 검사가 잠겨 있고, 확정 뒤 추가 답변 가운데 주제와 만난 기간만 보인다. 검사를 마쳤거나 이미 열렸으면 잠긴 것이 아니다', async () => {
+        const s = await create({ ...APP, counsel_field: '' })
+        const extra = [{ id: 'topics', label: '주제', value: '소통, 경제적 문제' }, { id: 'dating', label: '연애 기간', value: '연애 2년' }, { id: 'channel', label: '채널', value: '비밀채널' }]
+        const [form] = await sql<{ template_id: string; version: number }[]>`select template_id, version from counsel.form_template_versions limit 1`
+        await sql`insert into counsel.application_answers (purchase_id, template_id, template_version, extra) values (${s.purchase_id}, ${form.template_id}, ${form.version}, ${sql.json(extra)})`
+        await assign(manager, [s.id], A)
+        const tests = async (id: string) => { const d = (await detail(one, id)).data; return [d.tests_pending, d.tests_locked] }
+        const first = (await detail(one, s.id)).data
+        assertEquals([first.tests_pending, first.tests_locked], [true, true])
+        assert(!/소통|연애 2년|비밀채널/.test(JSON.stringify(first)))
+        // 검사를 모두 마쳤으면 할 것도, 열 것도 없다
+        await sql`insert into counsel.purchase_tests (purchase_id, source_ref, test_name, unit_no, exam_status) values (${s.purchase_id}, ${`t3:${s.id}:1`}, '시험검사', 1, 'completed')`
+        assertEquals(await tests(s.id), [false, false])
+        await sql`update counsel.purchase_tests set exam_status = 'unused' where purchase_id = ${s.purchase_id}`
+        // 같은 구매 건의 두 번째 회차: 첫 회차가 확정되면 검사는 이미 열려 있다
+        const [next] = await sql<{ id: string }[]>`insert into counsel.sessions (purchase_id, seq) values (${s.purchase_id}, 2) returning id`
+        await assign(manager, [next.id], A)
+        assertEquals(await tests(next.id), [true, true])
+        assertEquals((await book(one, s.id)).error, null)
+        assertEquals(await tests(next.id), [true, false])
+        const d = (await detail(one, s.id)).data
+        assertEquals([d.counsel_field, d.together], ['소통, 경제적 문제', '연애 2년'])
+        assert(!JSON.stringify(d).includes('비밀채널'))
       })
 
       await t.step('다른 센터로 넘기면 이전 센터에서 바로 사라지고, 새 센터에는 이전 센터의 이름·남긴 말·사유가 없다', async () => {

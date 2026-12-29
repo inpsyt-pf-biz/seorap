@@ -28,7 +28,7 @@ function Require({ allow, children }: { allow: (state: SessionState) => boolean;
   const location = useLocation()
   if (state.status === 'loading') return <Loading />
   if (state.status === 'error') return <ErrorBox message={t('error.generic')} />
-  if (state.status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (state.status === 'signedOut') return <Navigate to="/login" replace state={state.byUser ? null : { from: location.pathname + location.search }} />
   return allow(state) ? children : <Navigate to="/" replace />
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { AppBar, Box, Button, List, ListItemButton, ListItemText, Toolbar, Typography } from '@mui/material'
 import { t } from '@counsel-core/copy.ko.ts'
@@ -9,7 +9,7 @@ import { Sub } from '../../components/center/ui'
 import { getCenterHome, type CenterHome } from '../../lib/api'
 import { useSession } from '../../shell/session'
 import { adminLayout, adminSheet, tokens } from '../../theme/admin'
-import type { CenterOutlet } from './centerHome'
+import { useReadOnReturn, type CenterOutlet } from './centerHome'
 
 // 협력센터 쪽 바깥 틀. 인싸이트 틀(AdminShell)과 같은 모양에 센터 메뉴와 인싸이트 전화번호를 둔다.
 export default function CenterShell() {
@@ -26,13 +26,7 @@ export default function CenterShell() {
       setError(toCounselError(e))
     }
   }, [])
-  // 다른 창을 보다 돌아오면 그사이 온 요청이나 바뀐 일정을 다시 읽는다
-  useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === 'visible') void reload() }
-    const first = setTimeout(() => void reload(), 0)
-    document.addEventListener('visibilitychange', onVisible)
-    return () => { clearTimeout(first); document.removeEventListener('visibilitychange', onVisible) }
-  }, [reload])
+  useReadOnReturn(reload)
 
   const waiting = home?.sessions.filter((s) => s.status === 'requested').length ?? 0
   const help = home?.hq_phone && (

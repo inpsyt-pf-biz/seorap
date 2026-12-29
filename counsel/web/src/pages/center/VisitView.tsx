@@ -1,11 +1,11 @@
 import { Box, Divider, Stack, Typography } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
-import { birthText, bookingWhen, changeUntil, testDue } from '@counsel-core/booking.ts'
+import { birthText, bookingWhen, changeUntil, splitSchedule, testDue } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { methodLabel } from '@counsel-core/sessions.ts'
 import { guardianText } from '../../components/center/guardian'
-import PhoneButton from '../../components/center/PhoneButton'
+import PhoneButton, { Guardian } from '../../components/center/PhoneButton'
 import { Field, H2, PageHead, Slot, Sub } from '../../components/center/ui'
 import type { CenterBookedDetail, CenterEvent } from '../../lib/api'
 import { tokens } from '../../theme/admin'
@@ -33,7 +33,7 @@ export default function VisitView({ session: s }: { session: CenterBookedDetail 
   const method = methodLabel(s.method)
   // 센터가 확정한 건에만 '공유했어요'를 붙인다. 인싸이트가 직접 확정한 건은 공유할 것이 없다
   const byCenter = s.events.find((e) => e.to_status === 'confirmed')?.by_center
-  const story = s.reason || s.expectation || s.counsel_field
+  const story = s.reason || s.expectation || s.counsel_field || s.together
   return (
     <Stack spacing={2.25}>
       <PageHead name={s.client_name} status={s.status} seq={s.seq} seqCount={s.seq_count} />
@@ -43,7 +43,8 @@ export default function VisitView({ session: s }: { session: CenterBookedDetail 
         <Box sx={{ width: { md: 270 }, flexShrink: 0 }}>
           <H2>{t('visit.client')}</H2>
           <Field label={t('visit.phone')}>{s.client_phone}</Field>
-          <Field label={t('centerApp.guardianPlain')}>{guardianText(s)}</Field>
+          <Field label={t('booking.callTime')}>{splitSchedule(s.preferred_schedule, s.preferred_method).call}</Field>
+          <Field label={t('centerApp.guardianPlain')}>{guardianText(s) && <Guardian contact={s} />}</Field>
           <Field label={t('booking.birth')}>{birthText(s.client_birth)}</Field>
           <Field label={t('todo.counsel')}>{s.product_name}</Field>
           <Field label={t('todo.note')} text>{s.note}</Field>
@@ -70,6 +71,7 @@ export default function VisitView({ session: s }: { session: CenterBookedDetail 
           <Field label={t('visit.reason')} text>{s.reason}</Field>
           <Field label={t('visit.expectation')} text>{s.expectation}</Field>
           <Field label={t('visit.topic')}>{s.counsel_field}</Field>
+          <Field label={t('visit.together')}>{s.together}</Field>
           {!story && <Sub sx={{ py: 1 }}>{t('visit.applicationEmpty')}</Sub>}
           <Divider sx={{ my: 1.5 }} />
           <Stack direction={{ xs: 'column', lg: 'row' }} sx={{ gap: 3 }}>
