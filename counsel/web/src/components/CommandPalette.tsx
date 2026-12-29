@@ -34,7 +34,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const list = useRef<HTMLDivElement>(null)
 
   // 열 때마다 빈 검색어로. 목록이 나중에 도착해도 그사이 친 검색어는 그대로 둔다
-  useEffect(() => { if (open) { setQ(''); setActive(0) } }, [open])
+  useEffect(() => { if (open) { setQ(''); setActive(0); setFailed(false) } }, [open])
   useEffect(() => {
     if (!open) return
     let last = true

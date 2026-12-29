@@ -2,22 +2,23 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { ThemeProvider } from '@mui/material'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type Booking, WAITING } from '@core/counselBooking.ts'
+import type { TestsLeft } from '@core/lineStatus.ts'
 import { theme } from '../theme/seorap'
 import CounselCard from './CounselCard'
 
 afterEach(cleanup)
 
 const NOW = new Date('2026-12-28T10:00:00+09:00')
-const SCHEDULE = '평일 저녁, 토요일 오전·오후 / 1월 4일부터 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁'
+const SCHEDULE = { times: '평일 저녁, 토요일 오전·오후, 1월 4일부터', wish: '1월 6일(수)', call: '평일 저녁' }
 const BOOKED: Booking = {
   ...WAITING, state: 'confirmed', scheduledAt: '2027-01-06T19:00:00+09:00', durationMin: 90, method: 'offline',
   centerName: '마음숲 상담센터', address: '서울 가상구 샘플로 1, 3층', phone: '02-0000-0101',
 }
-const show = (booking: Booking, o: { now?: Date; testsLeft?: boolean; testsOpen?: boolean; submittedAt?: string } = {}) => {
+const show = (booking: Booking, o: { now?: Date; testsLeft?: TestsLeft; testsOpen?: boolean; submittedAt?: string } = {}) => {
   render(
     <ThemeProvider theme={theme}>
       <CounselCard c={{ orderId: 'o1', productName: 'STS 커플상담', submitted: true, submittedAt: o.submittedAt ?? '2026-12-21T12:14:00Z', booking, testsOpen: o.testsOpen ?? booking.state !== 'waiting' }}
-        testsLeft={o.testsLeft ?? true} onOpen={() => {}} now={o.now ?? NOW} />
+        testsLeft={o.testsLeft ?? 'yes'} onOpen={() => {}} now={o.now ?? NOW} />
     </ThemeProvider>,
   )
   return (document.body.textContent ?? '').replaceAll('\u00a0', ' ').replaceAll('\n', ' ')
@@ -41,9 +42,17 @@ describe('상담 카드: 연락을 기다리는 동안', () => {
     expect(show(WAITING, { now: new Date('2026-12-31T23:50:00+09:00') })).toContain('12월 31일(목)까지')
   })
   it('한 번 잡혔던 예약이 취소됐으면 신청한 날부터 센 기한을 말하지 않는다', () => {
-    const text = show({ ...WAITING, schedule: SCHEDULE }, { testsOpen: true })
-    expect(text).toContain('다음 일정은 상담센터에서 전화로 알려 드려요')
-    expect(text).not.toContain('12월 31일')
+    // 확정된 동안 서랍을 열지 않아 검사가 아직 잠겨 있어도 마찬가지다. 상담 DB 가 알려 주지 않으면 검사가 열렸는지로 안다
+    for (const text of [show({ ...WAITING, schedule: SCHEDULE, firstContact: false }, { testsOpen: false }), show({ ...WAITING, schedule: SCHEDULE }, { testsOpen: true })]) {
+      expect(text).toContain('다음 일정은 상담센터에서 전화로 알려 드려요')
+      expect(text).not.toContain('12월 31일')
+      cleanup()
+    }
+  })
+  it('상담을 모두 취소했으면 전화한다고 하지 않는다', () => {
+    const text = show({ ...WAITING, state: 'cancelled' }, { testsOpen: false })
+    expect(text).toContain('상담이 취소됐어요')
+    expect(text).not.toContain('전화')
   })
 })
 
@@ -65,7 +74,9 @@ describe('상담 카드: 예약이 확정된 뒤', () => {
     expect(link('전화하기')).toBe('tel:0200000101')
   })
   it('검사를 모두 마쳤으면 검사 말은 빼고, 사흘이 안 남았으면 상담 전까지라고 한다', () => {
-    expect(show(BOOKED, { testsLeft: false })).not.toContain('검사를 마쳐')
+    expect(show(BOOKED, { testsLeft: 'no' })).not.toContain('마쳐 주세요')
+    cleanup()
+    expect(show(BOOKED, { testsLeft: 'maybe' })).toContain('아직 마치지 않은 검사가 있으면 1월 3일(일)까지 마쳐 주세요')
     cleanup()
     const text = show(BOOKED, { now: new Date('2027-01-05T17:00:00+09:00') })
     expect(text).toContain('상담 전까지 검사를 마쳐 주세요')
@@ -75,6 +86,12 @@ describe('상담 카드: 예약이 확정된 뒤', () => {
     const text = show(BOOKED, { now: new Date('2027-01-06T19:00:00+09:00') })
     expect(text).not.toContain('검사를 마쳐')
     expect(text).not.toContain('날짜를 바꾸려면')
+  })
+  it('방식을 정하지 않은 예약도 센터 주소를 보이고, 센터 번호가 없으면 전화하라고 하지 않는다', () => {
+    const text = show({ ...BOOKED, method: null, phone: null })
+    expect(text).toContain('서울 가상구 샘플로 1, 3층')
+    expect(text).toContain('날짜는 1월 5일(화) 오후 4시까지 바꿀 수 있어요')
+    expect(text).not.toContain('전화')
   })
   it('길이나 방식, 센터 정보를 남기지 않은 옛 예약도 빈칸 없이 보인다', () => {
     const text = show({ ...BOOKED, durationMin: null, method: null, phone: null, address: null })

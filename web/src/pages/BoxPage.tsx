@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { BoxGroup, BoxLine, BoxResponse, ForwardResponse, LaunchResponse } from '@core/apiTypes.ts'
 import { t } from '@core/copy.ko.ts'
-import type { LineAction } from '@core/lineStatus.ts'
+import { type LineAction, testsLeft } from '@core/lineStatus.ts'
 import { formatKstDate } from '@core/time.ts'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CounselCard from '../components/CounselCard'
@@ -165,7 +165,7 @@ export default function BoxPage() {
                 </AccordionSummary>
                 <AccordionDetails sx={{ px: 0, pt: 1, pb: 0.5 }}>
                   <Stack data-region="children" spacing={1}>
-                    {counsel && <CounselCard c={counsel} testsLeft={g.lines.some((l) => !l.status.actions.includes('result_help'))} onOpen={() => navigate(`/box/counsel/${counsel.orderId}`)} />}
+                    {counsel && <CounselCard c={counsel} testsLeft={testsLeft(g.lines.map((l) => l.status))} onOpen={() => navigate(`/box/counsel/${counsel.orderId}`)} />}
                     {g.lines.map((l) => <LineRow key={l.voucherId} line={l} onAction={(a, line) => onAction(a, line, g)} />)}
                   </Stack>
                 </AccordionDetails>

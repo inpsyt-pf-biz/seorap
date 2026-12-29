@@ -268,7 +268,7 @@ function monthDay(iso: string): string {
 // '1월 6일(수)'
 export const dayLabel = (iso: string) => `${monthDay(iso)}(${'일월화수목금토'[new Date(`${iso}T00:00:00Z`).getUTCDay()]})`
 
-const NO_TIMES = '시간은 고르지 않음'
+export const NO_TIMES = '시간은 고르지 않음'
 // "평일 오후·저녁, 토요일 오전 / 11월 10일부터 / 희망일: 11월 12일(목) / 화상 / 연락: 평일 오후" (상담 원장 희망 일정 칸에 넣는 한 줄)
 export function summarizeAvailability(cfg: AvailabilityConfig, a: AvailabilityAnswer): string {
   const picked = new Set(a.cells)
@@ -285,13 +285,14 @@ export function summarizeAvailability(cfg: AvailabilityConfig, a: AvailabilityAn
   return parts.join(' / ')
 }
 
-// 위에서 만든 한 줄을 다시 나눈다. 상담 어드민과 서랍의 상담 카드가 함께 쓴다
-export const CALL = '연락: '
-export const WISH = '희망일: '
-export function scheduleParts(text: string): { times: string | null; since: string | null; wish: string | null; call: string | null } {
+// 위에서 만든 한 줄을 다시 나눈다. 상담 어드민과 서랍의 상담 카드가 함께 쓴다.
+// 상담 방식(method)은 따로 보이므로 빼고, 나머지는 고객이 직접 적은 글일 수도 있어 버리지 않고 모두 남긴다
+const CALL = '연락: '
+const WISH = '희망일: '
+export function scheduleParts(text: string, method: string | null): { times: string[]; wish: string | null; call: string | null } {
   const [first, ...rest] = text.split(' / ')
   const take = (mark: string) => rest.find((x) => x.startsWith(mark))?.slice(mark.length) ?? null
-  return { times: first === NO_TIMES ? null : first || null, since: rest.find((x) => /^\d+월 \d+일부터$/.test(x)) ?? null, wish: take(WISH), call: take(CALL) }
+  return { times: [first, ...rest.filter((x) => !x.startsWith(CALL) && !x.startsWith(WISH) && x !== method)].filter(Boolean), wish: take(WISH), call: take(CALL) }
 }
 
 // 원장·확인 화면에 보이는 답 한 줄

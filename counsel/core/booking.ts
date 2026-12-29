@@ -1,6 +1,6 @@
 // 센터가 고객과 통화하며 상담 일시를 정할 때 쓰는 규칙. 날짜는 한국 날짜 'YYYY-MM-DD' 글자, 시각은 0시부터 센 분으로 다룬다.
 import { bookingWhen, changeUntil, durationText, testDue } from '../../supabase/functions/_shared/core/counselBooking.ts'
-import { CALL, type LedgerAvailability, WISH } from '../../supabase/functions/_shared/core/counselForm.ts'
+import { type LedgerAvailability, scheduleParts } from '../../supabase/functions/_shared/core/counselForm.ts'
 import { formatKstDate, formatKstDateTime } from '../../supabase/functions/_shared/core/time.ts'
 import { contactDue } from '../../supabase/functions/_shared/core/workdays.ts'
 import { t } from './copy.ko.ts'
@@ -115,13 +115,11 @@ export const preferredMethodText = (text: string | null): string | null => (/^�
 // 상담 방식은 따로 보이므로 빼고, 전화하기 편한 때와 희망 상담일은 떼어 낸다
 // 희망 상담일은 신청할 때 첫 상담으로 고른 날이라, 다음 회차(seq 2부터)에는 보이지 않는다
 export function splitSchedule(text: string | null, method: string | null, seq: number): { available: string | null; call: string | null; wish: string | null } {
-  const [first = '', ...rest] = (text ?? '').split(' / ')
-  const take = (mark: string) => rest.find((x) => x.startsWith(mark))?.slice(mark.length) ?? null
-  const call = take(CALL)
+  const { times, wish, call } = scheduleParts(text ?? '', method)
   return {
-    available: [first, ...rest.filter((x) => !x.startsWith(CALL) && !x.startsWith(WISH) && x !== method)].filter(Boolean).join(', ') || null,
+    available: times.join(', ') || null,
     call: call === '상관없음' ? t('booking.anyTime') : call,
-    wish: seq === 1 ? take(WISH) : null,
+    wish: seq === 1 ? wish : null,
   }
 }
 

@@ -154,9 +154,13 @@ export const copy = {
   'counsel.card.map': '지도 보기',
   'counsel.card.phone': '전화하기',
   'counsel.card.testsBy': '{due}까지 검사를 마쳐 주세요',
+  'counsel.card.testsMaybeBy': '아직 마치지 않은 검사가 있으면 {due}까지 마쳐 주세요',
   'counsel.card.testsSoon': '상담 전까지 검사를 마쳐 주세요',
+  'counsel.card.testsMaybeSoon': '아직 마치지 않은 검사가 있으면 상담 전까지 마쳐 주세요',
   'counsel.card.changeUntil': '날짜를 바꾸려면 {when}까지 상담센터로 전화해 주세요',
+  'counsel.card.changeUntilNoPhone': '날짜는 {when}까지 바꿀 수 있어요',
   'counsel.card.completedTitle': '상담을 마쳤어요',
+  'counsel.card.cancelledTitle': '상담이 취소됐어요',
   // 검사가 열린 뒤 예약이 취소됐거나(E4: 검사는 그대로 둔다) 첫 상담을 마치고 다음 상담을 기다리는 때
   'counsel.card.rebookTitle': '다음 일정은 상담센터에서 전화로 알려 드려요',
   'counsel.title': '상담 신청서',

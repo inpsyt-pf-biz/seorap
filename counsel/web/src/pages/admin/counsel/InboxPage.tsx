@@ -8,7 +8,7 @@ import Toast from '@seorap-web/components/Toast.tsx'
 import { formatKstDate, formatKstMonthDay } from '@seorap-core/time.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
-import { inboxCandidates, inboxTwins, type InboxItem } from '@counsel-core/inbox.ts'
+import { inboxCandidates, inboxTwins, sameClient, type InboxItem } from '@counsel-core/inbox.ts'
 import { clientLabel, purchaseTypeLabel, type PurchaseRow } from '@counsel-core/purchases.ts'
 import { ErrorBox, Loading } from '../../../components/PageState'
 import { attachInbox, createFromInbox, dismissInbox, findPurchaseByOrderId, listInbox, listPurchases } from '../../../lib/api'
@@ -74,7 +74,9 @@ export default function InboxPage() {
 
   const attach = (item: InboxItem, purchaseId: string) => act(async () => { await attachInbox(item.id, purchaseId); return t('inbox.attached') })
   const ids = [...selected]
-  const again = ids.filter((id) => twins.get(id)?.length).length
+  // 고른 것 가운데 이미 신청한 고객이거나, 앞에서 고른 신청서와 같은 고객인 것
+  const picked = (items ?? []).filter((i) => selected.has(i.id))
+  const again = picked.filter((i, n) => twins.get(i.id)?.length || picked.slice(0, n).some((x) => sameClient(x, i))).length
   const create = () => act(async () => t('inbox.created', { n: await createFromInbox(ids) }))
 
   const submitByOrder = async () => {
@@ -141,6 +143,7 @@ export default function InboxPage() {
                 {items.map((i) => {
                   const cands = candidates.get(i.id) ?? []
                   const same = twins.get(i.id)?.[0]
+                  const pair = items.some((x) => x.id !== i.id && sameClient(x, i))
                   return (
                     <TableRow key={i.id} selected={selected.has(i.id)} sx={{ verticalAlign: 'top', '& td': { py: 1.75, px: 1.5, borderColor: centerListLook.rowBorder } }}>
                       {canManage && (
@@ -169,7 +172,8 @@ export default function InboxPage() {
                               <Button size="small" component={Link} to={`/admin/counsel/purchases/${same.id}`} state={{ back: '/admin/counsel/purchases/inbox' }}>{t('inbox.twinOpen')}</Button>
                             </Box>
                           )}
-                          {cands.length === 0 && !same && <Typography variant="body2" color="text.secondary">{t('inbox.noCandidate')}</Typography>}
+                          {pair && <Typography variant="body2" sx={{ fontWeight: 600, color: 'warning.dark' }}>{t('inbox.pair')}</Typography>}
+                          {cands.length === 0 && !same && !pair && <Typography variant="body2" color="text.secondary">{t('inbox.noCandidate')}</Typography>}
                           {cands.map((c) => (
                             <Stack key={c.purchase.id} direction="row" sx={{ alignItems: 'center', gap: 1, width: '100%' }}>
                               {canManage && <Button size="small" variant="outlined" disabled={busy} onClick={() => void attach(i, c.purchase.id)}>{t('inbox.attach')}</Button>}

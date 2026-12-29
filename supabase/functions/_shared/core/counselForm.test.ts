@@ -1,6 +1,6 @@
 import { assertEquals } from '@std/assert'
 import {
-  type FormDefinition, checkDefinition, checkAnswers, scheduleParts, splitAnswers, summarizeAvailability, DEFAULT_AVAILABILITY,
+  type FormDefinition, checkDefinition, checkAnswers, NO_TIMES, scheduleParts, splitAnswers, summarizeAvailability, DEFAULT_AVAILABILITY,
   WISH_AVAILABILITY, fitAnswers, wishRange, hasProviders, takesAnswer, withProviders, ledgerConsents, pruneHidden, hiddenIds, fieldLabel, ageOn,
 } from './counselForm.ts'
 
@@ -96,9 +96,11 @@ Deno.test('summarizeAvailability: 요일별로 묶고 시작일·방식을 붙�
     '평일 오후·저녁, 토요일 오전 / 11월 10일부터 / 화상 / 연락: 평일 오후',
   )
   assertEquals(summarizeAvailability(DEFAULT_AVAILABILITY, { cells: ['sun|evening'] }), '일요일 저녁')
-  assertEquals(scheduleParts('평일 저녁, 토요일 오전 / 1월 4일부터 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁'),
-    { times: '평일 저녁, 토요일 오전', since: '1월 4일부터', wish: '1월 6일(수)', call: '평일 저녁' })
-  assertEquals(scheduleParts(summarizeAvailability(DEFAULT_AVAILABILITY, { cells: [], wishDate: '2027-01-06' })), { times: null, since: null, wish: '1월 6일(수)', call: null })
+  assertEquals(scheduleParts('평일 저녁, 토요일 오전 / 1월 4일부터 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁', '대면'),
+    { times: ['평일 저녁, 토요일 오전', '1월 4일부터'], wish: '1월 6일(수)', call: '평일 저녁' })
+  assertEquals(scheduleParts(summarizeAvailability(DEFAULT_AVAILABILITY, { cells: [], wishDate: '2027-01-06' }), null), { times: [NO_TIMES], wish: '1월 6일(수)', call: null })
+  // 고객이 직접 적은 글은 '/' 뒤도 버리지 않는다
+  assertEquals(scheduleParts('월 / 수 / 금 저녁 7시 이후', null).times, ['월', '수', '금 저녁 7시 이후'])
 })
 
 Deno.test('splitAnswers: 기존 칸·민감정보·추가 답변·동의로 나눈다', () => {

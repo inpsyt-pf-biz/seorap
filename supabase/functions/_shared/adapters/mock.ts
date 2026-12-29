@@ -74,7 +74,7 @@ export function mockCounsel(): CounselAdapter {
       return purchaseIds.map((id) => id === MOCK_CONFIRMED_PURCHASE
         ? { purchase_id: id, seq: 1, status: 'confirmed', scheduled_at: '2026-11-26T05:00:00Z', center_name: MOCK_PROVIDERS[0].name,
             duration_min: 60, method: 'offline', center_address: '서울특별시 가상구 가짜로 1', center_phone: '02-0000-0000' }
-        : { purchase_id: id, seq: 1, status: 'unassigned', scheduled_at: null, center_name: null, preferred_schedule: '평일 저녁, 토요일 오전 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁' })
+        : { purchase_id: id, seq: 1, status: 'unassigned', scheduled_at: null, center_name: null, preferred_schedule: '평일 저녁, 토요일 오전 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁', preferred_method: '대면', first_contact: true })
     },
     // 시험 모드에서는 어드민 내용이 없다고 본다 → 서랍은 기본 문구를 쓴다
     async help() {

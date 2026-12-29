@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import type { BoxResponse } from '@core/apiTypes.ts'
 import { t } from '@core/copy.ko.ts'
 import { bookingWhen, changeUntil, durationText, testDue } from '@core/counselBooking.ts'
-import { dayLabel, scheduleParts } from '@core/counselForm.ts'
+import { dayLabel } from '@core/counselForm.ts'
+import type { TestsLeft } from '@core/lineStatus.ts'
 import { formatKstDate } from '@core/time.ts'
 import { contactDue } from '@core/workdays.ts'
 import { tokens } from '../theme/seorap'
@@ -23,7 +24,7 @@ function Answer({ label, value }: { label: string; value: string | null | undefi
   return (
     <Stack direction="row" sx={{ gap: 1, py: 0.25 }}>
       <Typography component="dt" variant="body2" sx={{ width: 96, flexShrink: 0, color: 'text.secondary' }}>{label}</Typography>
-      <Typography component="dd" variant="body2" sx={{ m: 0, fontWeight: 600, wordBreak: 'keep-all' }}>{value}</Typography>
+      <Typography component="dd" variant="body2" sx={{ m: 0, fontWeight: 600, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>{value.replace(/월 (?=\d+일)/g, '월\u00a0')}</Typography>
     </Stack>
   )
 }
@@ -32,8 +33,7 @@ function Answer({ label, value }: { label: string; value: string | null | undefi
 function Waiting({ c, now }: { c: Counsel; now: Date }) {
   const due = c.submittedAt ? contactDue(c.submittedAt) : null
   const late = !!due && due < formatKstDate(now.toISOString())
-  const mine = c.booking?.schedule ? scheduleParts(c.booking.schedule) : null
-  const times = mine && [mine.times, mine.since].filter(Boolean).join(', ')
+  const mine = c.booking?.schedule
   return (
     <Stack spacing={1.25}>
       <Box>
@@ -41,10 +41,10 @@ function Waiting({ c, now }: { c: Counsel; now: Date }) {
         <Heading size={20}>{due && !late ? t('counsel.card.callBy', { due: dayLabel(due) }) : t(late ? 'counsel.card.callSoon' : 'counsel.card.callWithin')}</Heading>
       </Box>
       <Muted>{t('counsel.card.pickUp')}</Muted>
-      {mine && (mine.wish || times || mine.call) && (
+      {mine && (mine.wish || mine.times || mine.call) && (
         <Box component="dl" sx={{ m: 0, bgcolor: tokens.surface[50], borderRadius: tokens.radius.control, px: 1.5, py: 1 }}>
           <Answer label={t('counsel.card.wish')} value={mine.wish} />
-          <Answer label={t('counsel.card.times')} value={times} />
+          <Answer label={t('counsel.card.times')} value={mine.times} />
           <Answer label={t('counsel.card.call')} value={mine.call} />
         </Box>
       )}
@@ -53,14 +53,17 @@ function Waiting({ c, now }: { c: Counsel; now: Date }) {
 }
 
 // 예약이 확정된 뒤: 언제, 어디로, 무엇을 해 두면 되는지. 상담 시각이 지나면 해 둘 일은 보이지 않는다
-function Booked({ b, testsLeft, now }: { b: Booking; testsLeft: boolean; now: Date }) {
+function Booked({ b, testsLeft, now }: { b: Booking; testsLeft: TestsLeft; now: Date }) {
   const at = b.scheduledAt
   const ahead = !!at && Date.parse(at) > now.getTime()
-  const due = ahead && testsLeft ? testDue(at, now) : null
+  const due = ahead ? testDue(at, now) : null
+  const tests = ahead && testsLeft !== 'no' && (testsLeft === 'yes'
+    ? due ? t('counsel.card.testsBy', { due }) : t('counsel.card.testsSoon')
+    : due ? t('counsel.card.testsMaybeBy', { due }) : t('counsel.card.testsMaybeSoon'))
   const until = ahead ? changeUntil(at, now) : null
   const place = [b.centerName, b.method && t(`counsel.card.${b.method}`), b.durationMin && tidy(durationText(b.durationMin))].filter(Boolean).join(', ')
-  // 비대면이면 찾아갈 곳이 아니므로 주소를 보이지 않는다
-  const address = b.method === 'offline' ? b.address : null
+  // 비대면이면 찾아갈 곳이 아니므로 주소를 보이지 않는다. 방식을 정하지 않은 예약은 찾아갈 수도 있어 보인다
+  const address = b.method === 'online' ? null : b.address
   const tel = b.phone?.replace(/[^0-9+]/g, '')
   return (
     <Stack spacing={1.25}>
@@ -80,10 +83,10 @@ function Booked({ b, testsLeft, now }: { b: Booking; testsLeft: boolean; now: Da
           {tel && <Button variant="outlined" sx={{ flex: 1 }} href={`tel:${tel}`}>{t('counsel.card.phone')}</Button>}
         </Stack>
       )}
-      {ahead && (testsLeft || until) && (
+      {(tests || until) && (
         <Box sx={{ borderTop: `1px solid ${tokens.surface[200]}`, pt: 1.25 }}>
-          {testsLeft && <Typography variant="body2" sx={{ fontWeight: 600, wordBreak: 'keep-all' }}>{due ? t('counsel.card.testsBy', { due }) : t('counsel.card.testsSoon')}</Typography>}
-          {until && <Typography variant="body2" color="text.secondary" sx={{ mt: testsLeft ? 0.5 : 0, wordBreak: 'keep-all' }}>{t('counsel.card.changeUntil', { when: tidy(until) })}</Typography>}
+          {tests && <Typography variant="body2" sx={{ fontWeight: 600, wordBreak: 'keep-all' }}>{tests}</Typography>}
+          {until && <Typography variant="body2" color="text.secondary" sx={{ mt: tests ? 0.5 : 0, wordBreak: 'keep-all' }}>{t(tel ? 'counsel.card.changeUntil' : 'counsel.card.changeUntilNoPhone', { when: tidy(until) })}</Typography>}
         </Box>
       )}
     </Stack>
@@ -103,19 +106,21 @@ const Note = ({ title, body, children }: { title: string; body?: string; childre
 export default function CounselCard({ c, testsLeft, onOpen, now = new Date() }: {
   c: Counsel
   // 이 주문에 아직 마치지 않은 검사가 있는지
-  testsLeft: boolean
+  testsLeft: TestsLeft
   onOpen: () => void
   now?: Date
 }) {
   const b = c.booking
+  // 한 번 잡혔던 예약이 취소됐거나 다음 회차를 기다리는 때. 상담 DB 가 알려 주지 않으면 검사가 이미 열렸는지로 안다
+  const again = b?.firstContact == null ? c.testsOpen : !b.firstContact
   return (
     <Box sx={{ p: 2, borderRadius: tokens.radius.card, bgcolor: tokens.surface[0], border: `1px solid ${c.submitted ? tokens.surface[200] : tokens.teal[500]}` }}>
       {!c.submitted
         ? <Note title={t('counsel.card.title')} body={t('counsel.card.bodyInGroup')}><Button variant="contained" onClick={onOpen}>{t('counsel.card.button')}</Button></Note>
         : b?.state === 'confirmed' ? <Booked b={b} testsLeft={testsLeft} now={now} />
         : b?.state === 'completed' ? <Note title={t('counsel.card.completedTitle')} />
-        // 검사가 이미 열렸으면 한 번 잡혔던 예약이 취소됐거나 다음 회차를 기다리는 때다
-        : c.testsOpen ? <Note title={t('counsel.card.rebookTitle')} body={t('counsel.card.pickUp')} />
+        : b?.state === 'cancelled' ? <Note title={t('counsel.card.cancelledTitle')} />
+        : again ? <Note title={t('counsel.card.rebookTitle')} body={t('counsel.card.pickUp')} />
         : <Waiting c={c} now={now} />}
     </Box>
   )

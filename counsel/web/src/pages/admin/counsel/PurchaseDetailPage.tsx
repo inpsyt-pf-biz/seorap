@@ -4,7 +4,7 @@ import { Alert, Box, Button, Chip, Divider, IconButton, Menu, MenuItem, Stack, T
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import Toast from '@seorap-web/components/Toast.tsx'
 import { formatKstDate } from '@seorap-core/time.ts'
-import { leadSession } from '@counsel-core/board.ts'
+import { leadSession, orderTodo } from '@counsel-core/board.ts'
 import type { Center } from '@counsel-core/centers.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { dayDiff } from '@counsel-core/dateRange.ts'
@@ -47,15 +47,17 @@ const asRow = (d: PurchaseDetail) => ({
 export default function PurchaseDetailPage() {
   const { id = '' } = useParams()
   const from = useLocation().state as { back?: string } | null
-  const [params] = useSearchParams()
+  // 보고 있는 회차는 주소에 적는다. 새로 고치거나 주소를 보내도 같은 회차가 열린다
+  const [params, setParams] = useSearchParams()
+  const showSession = (v: string) => setParams({ session: v }, { replace: true, state: from })
   const back = from?.back ?? '/admin/counsel/purchases'
   const { state } = useSession()
   const [detail, setDetail] = useState<PurchaseDetail | null>(null)
   const [centers, setCenters] = useState<Center[]>([])
   const [error, setError] = useState<CounselError | null>(null)
   const [tab, setTab] = useState<TabKey>('application')
-  // 보고 있는 회차. 주소에 적힌 회차(목록에서 누른 회차)부터 보이고, 없으면 처음 읽었을 때 먼저 볼 회차를 골라 붙잡아 둔다
-  const [picked, setPicked] = useState<string | null>(params.get('session'))
+  // 주소에 회차가 없을 때 보일 회차. 처음 읽었을 때 먼저 볼 회차를 골라 붙잡아 둔다
+  const [lead, setLead] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Opened | null>(null)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [type, setType] = useState<PurchaseType | ''>('')
@@ -76,7 +78,7 @@ export default function PurchaseDetailPage() {
     setDetail(d)
     setCenters(c)
     setBehind(null)
-    setPicked((p) => (d.sessions.some((x) => x.id === p) ? p : leadSession(asRow(d), new Date())?.id ?? null))
+    setLead((p) => (d.sessions.some((x) => x.id === p) ? p : leadSession(asRow(d), new Date())?.id ?? null))
   }, [id])
   const reread = useCallback(() => load().catch((e: unknown) => { setBehind((b) => b ?? 'read'); setError(toCounselError(e)) }), [load])
   useEffect(() => { load().catch((e: unknown) => setError(toCounselError(e))) }, [load])
@@ -118,7 +120,7 @@ export default function PurchaseDetailPage() {
   }
 
   const now = new Date()
-  const s = detail?.sessions.find((x) => x.id === picked) ?? null
+  const s = detail?.sessions.find((x) => x.id === params.get('session')) ?? detail?.sessions.find((x) => x.id === lead) ?? null
   const request = detail && s && requestState(s, detail.events)
   // 센터가 확정하거나 바꾼 일정을 여기서 봤으니 목록의 '새로 확정된 일정'에서 내린다. 남기지 못해도 다음에 열 때 다시 한다
   const canAssign = hasCap(state, 'session.assign')
@@ -153,8 +155,12 @@ export default function PurchaseDetailPage() {
   const openDialog = (kind: Opened['kind']) => { setMenu(null); if (s) setDialog({ kind, session: s, note: request?.note ?? null }) }
   const live = detail.sessions.filter((x) => x.status !== 'cancelled')
   // 취소나 반품은 상담을 이어 가기 전에 알아야 하므로 맨 위에 알린다. 확인이 필요한 까닭은 바로 아래 알림에 따로 나온다
-  const tone = detail.naver && orderTone(detail.naver.product_order_status, detail.naver.claim_status)
-  const orderNote = tone === 'warning' ? 'claim' : tone === 'closed' && !detail.naver!.needs_review && live.some((x) => x.status !== 'completed') ? 'closed' : null
+  const n = detail.naver
+  const orderText = n && orderStatusText(n.product_order_status, n.claim_status)
+  const closedOrder = n && orderText && orderTone(n.product_order_status, n.claim_status) === 'closed' ? t('request.orderStatus', { status: orderText }) : null
+  const order = orderTodo(n, detail.sessions)
+  // 센터를 정하지 않은 회차를 보고 있으면 큰 칸이 상담 취소를 알리므로 되풀이하지 않는다
+  const orderNote = order === 'claim' || (order === 'closed' && s?.status !== 'unassigned' && s?.status !== 'unable') ? order : null
 
   return (
     <Stack useFlexGap spacing={2.25}>
@@ -164,7 +170,7 @@ export default function PurchaseDetailPage() {
         {s && <SessionStatusChip status={s.status} />}
         <Chip size="small" label={purchaseTypeLabel(detail.purchase.purchase_type)} color={detail.purchase.purchase_type ? 'default' : 'warning'} variant="outlined" />
         <Box sx={{ flexGrow: 1 }} />
-        {s?.status === 'requested' && canAssign && !block && <Button variant="outlined" onClick={() => openDialog('request')}>{t('request.change')}</Button>}
+        {s?.status === 'requested' && canAssign && !block && !closedOrder && <Button variant="outlined" onClick={() => openDialog('request')}>{t('request.change')}</Button>}
         {actions.includes('reschedule') && <Button variant="outlined" onClick={() => openDialog('reschedule')}>{t('session.action.reschedule')}</Button>}
         {more.length > 0 && <Button variant="outlined" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e: MouseEvent<HTMLElement>) => setMenu(e.currentTarget)}>{t('request.more')}</Button>}
         <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
@@ -191,8 +197,8 @@ export default function PurchaseDetailPage() {
         </Alert>
       )}
       {orderNote && (
-        <Alert severity="warning">
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>{orderStatusText(detail.naver!.product_order_status, detail.naver!.claim_status)}</Typography>
+        <Alert severity="warning" action={orderNote === 'closed' && actions.includes('cancel') && <Button size="small" color="inherit" onClick={() => openDialog('cancel')}>{t('request.menu.cancel')}</Button>}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{closedOrder ?? orderText}</Typography>
           <Typography variant="caption">{t(`purchaseDetail.order.${orderNote}`)}</Typography>
         </Alert>
       )}
@@ -206,7 +212,7 @@ export default function PurchaseDetailPage() {
       )}
 
       {s && detail.sessions.length > 1 && (
-        <ToggleButtonGroup exclusive size="small" value={s.id} aria-label={t('request.whichSession')} onChange={(_, v: string | null) => { if (v) setPicked(v) }} sx={{ flexWrap: 'wrap' }}>
+        <ToggleButtonGroup exclusive size="small" value={s.id} aria-label={t('request.whichSession')} onChange={(_, v: string | null) => { if (v) showSession(v) }} sx={{ flexWrap: 'wrap' }}>
           {detail.sessions.map((x) => <ToggleButton key={x.id} value={x.id} sx={{ px: 2 }}>{t('session.seq', { n: x.seq })} {sessionStatusLabel(x.status)}</ToggleButton>)}
         </ToggleButtonGroup>
       )}
@@ -214,7 +220,7 @@ export default function PurchaseDetailPage() {
       {s && request && (
         <>
           <StatusSlot session={s} request={request} center={center} due={due ?? null} block={block} nudgeDays={waited >= APPLICATION_NUDGE_DAYS ? waited : null}
-            canAssign={canAssign} canManage={canSession} onRequest={() => openDialog('request')} onComplete={() => openDialog('complete')} now={now} />
+            closedOrder={closedOrder} canAssign={canAssign} canManage={canSession} onRequest={() => openDialog('request')} onCancel={() => openDialog('cancel')} onComplete={() => openDialog('complete')} now={now} />
           {s.status === 'requested' && <NoticeBox sessionId={s.id} due={due ?? null} />}
           {(s.status === 'requested' || s.status === 'confirmed') && <CenterNote note={request.note} canWrite={canAssign} onOpen={() => openDialog('note')} />}
           <StepLine steps={bookingSteps({ session: s, request, submittedAt, tests: detail.tests }, now)} />

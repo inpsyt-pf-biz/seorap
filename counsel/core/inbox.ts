@@ -33,10 +33,11 @@ export function maskedNameMatches(masked: string | null | undefined, name: strin
 
 type Client = Pick<InboxItem, 'client_name' | 'guardian_name' | 'client_phone' | 'guardian_phone'>
 const nameOf = (c: Client) => (c.client_name ?? c.guardian_name ?? '').replace(/\s/g, '')
-const phonesOf = (c: Client) => [c.client_phone, c.guardian_phone].map((v) => (v ?? '').replace(/\D/g, '')).filter((v) => v.length >= 9)
+const phonesOf = (c: Client) => [c.client_phone, c.guardian_phone].map((v) => (v ?? '').replace(/\D/g, '')).filter((v) => v.length >= 9).map((v) => v.slice(-8))
 
 // 같은 고객으로 보는 기준: 상담받을 사람의 이름이 같고, 본인이나 보호자의 번호 가운데 하나가 같다.
-// 번호만 같으면 한 보호자가 두 자녀를 신청한 것일 수 있다
+// 번호만 같으면 한 보호자가 두 자녀를 신청한 것일 수 있다.
+// 번호는 끝 여덟 자리로 견준다. 시트에서 맨 앞 0이 빠지거나 +82로 적은 번호도 같은 번호로 본다
 export function sameClient(a: Client, b: Client): boolean {
   const phones = phonesOf(b)
   return nameOf(a) !== '' && nameOf(a) === nameOf(b) && phonesOf(a).some((p) => phones.includes(p))

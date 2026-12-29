@@ -88,7 +88,7 @@ Deno.test('상담: 제출해도 검사는 잠겨 있고 카드는 연락 대기,
   const after = await box(c)
   // 예약 확정 전이라 검사는 아직 잠겨 있다 (시나리오 §5-1)
   assert(after.groups.flatMap((g: any) => g.lines).every((l: any) => l.status.disabled?.includes('launch')))
-  assertEquals([after.counsel[0].submitted, after.counsel[0].testsOpen, after.counsel[0].booking], [true, false, { ...WAITING, schedule: '평일 저녁, 토요일 오전 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁' }])
+  assertEquals([after.counsel[0].submitted, after.counsel[0].testsOpen, after.counsel[0].booking], [true, false, { ...WAITING, schedule: { times: '평일 저녁, 토요일 오전', wish: '1월 6일(수)', call: '평일 저녁' }, firstContact: true }])
   const again = await c.call('counsel/submit', { ...body, clientRequestId: rid() })
   assertEquals([again.status, again.body.submitted], [200, true])
   const { data } = await adminDb().from('counsel_submissions').select('template_version, unlocked_at').eq('order_id', orderId)

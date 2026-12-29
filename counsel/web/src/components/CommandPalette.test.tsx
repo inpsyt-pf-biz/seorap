@@ -66,6 +66,8 @@ describe('CommandPalette', () => {
     expect(await screen.findByText('목록을 불러오지 못했어요. 닫았다가 다시 열어 주세요')).toBeTruthy()
     reopen()
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '김예시' } })
+    // 다시 읽는 동안에는 앞서 못 읽었다는 말이 남아 있지 않다
+    expect(screen.queryByText(/불러오지 못했어요/)).toBeNull()
     expect(await screen.findByText('김예시 · 010-4821-3307')).toBeTruthy()
     vi.mocked(listPurchases).mockResolvedValueOnce([{ ...purchase, id: 'p2', applications: { ...purchase.applications!, client_name: '새고객' } }])
     reopen()

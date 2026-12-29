@@ -41,21 +41,28 @@ type Props = {
   block: RequestBlock | null
   // 신청서가 없을 때 구매한 지 며칠 됐는지. 독촉할 때가 아니면 null
   nudgeDays: number | null
+  // 주문이 취소되거나 반품됐으면 그 상태(주문 취소). 센터에 요청하는 대신 상담을 취소하게 한다
+  closedOrder: string | null
   canAssign: boolean
   canManage: boolean
   onRequest: () => void
+  onCancel: () => void
   onComplete: () => void
   now: Date
 }
 
 // 상세 맨 위 큰 칸: 이 상담이 지금 어떤 상태이고 무엇을 하면 되는지
-export default function StatusSlot({ session: s, request: r, center, due, block, nudgeDays, canAssign, canManage, onRequest, onComplete, now }: Props) {
+export default function StatusSlot({ session: s, request: r, center, due, block, nudgeDays, closedOrder, canAssign, canManage, onRequest, onCancel, onComplete, now }: Props) {
   const name = center?.name ?? t('history.unknownCenter')
   const phone = center?.phone && (
     <CopyButton variant="outlined" value={center.phone} done={t('request.phoneCopied', { phone: center.phone })} failed={t('centerApp.phoneCopyFailed')}
       aria-label={t('request.centerPhoneCopy', { phone: center.phone, center: name })} sx={white}>{t('request.centerPhone', { phone: center.phone })}</CopyButton>
   )
 
+  if (closedOrder && (s.status === 'unassigned' || s.status === 'unable')) {
+    return <Panel look="stop" label={closedOrder} main={t('request.orderClosed')} sub={t('request.orderClosedHelp')}
+      right={canManage && <Button variant="contained" onClick={onCancel}>{t('request.menu.cancel')}</Button>} />
+  }
   if (s.status === 'unassigned') {
     if (block === 'no_application') {
       return <Panel look="none" label={t('request.none')} main={t('request.noApplication')} sub={nudgeDays === null ? t('request.noApplicationHelp') : t('request.noApplicationNudge', { n: nudgeDays })}

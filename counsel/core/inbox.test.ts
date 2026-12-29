@@ -28,6 +28,8 @@ Deno.test('같은 고객: 이름이 같고 본인이나 보호자의 번호가 �
   const c = (client_name: string | null, client_phone: string | null, guardian_name: string | null = null, guardian_phone: string | null = null) => ({ client_name, client_phone, guardian_name, guardian_phone })
   assertEquals(sameClient(c('김예시', '010-0000-0001'), c('김 예시', '01000000001')), true)
   assertEquals(sameClient(c('김예시', null, '김보호', '010-0000-0002'), c('김예시', '010-0000-0002')), true)
+  // 시트에서 맨 앞 0이 빠졌거나 +82로 적은 번호
+  for (const tel of ['1000003307', '+82 10-0000-3307', '010 0000 3307']) assertEquals(sameClient(c('김예시', tel), c('김예시', '010-0000-3307')), true, tel)
   // 한 보호자가 두 자녀를 신청한 경우, 이름만 같은 경우, 비어 있는 경우
   assertEquals(sameClient(c('김첫째', null, '김보호', '010-0000-0002'), c('김둘째', null, '김보호', '010-0000-0002')), false)
   assertEquals(sameClient(c('김예시', '010-0000-0001'), c('김예시', '010-0000-0009')), false)

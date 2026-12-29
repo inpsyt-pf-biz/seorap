@@ -5,7 +5,7 @@ import { dayDiff } from './dateRange.ts'
 import { examSummary } from './exams.ts'
 import { orderStatusText, orderTone } from './naverOrder.ts'
 import { sameClient } from './inbox.ts'
-import { APPLICATION_NUDGE_DAYS, examDeadline, requestBlock, requestBlockText, sessionStatusLabel, type ApplicationSummary, type ListedSession, type PurchaseRow, type RequestBlock } from './purchases.ts'
+import { APPLICATION_NUDGE_DAYS, examDeadline, requestBlock, requestBlockText, sessionStatusLabel, type ApplicationSummary, type ListedSession, type NaverSummary, type PurchaseRow, type RequestBlock, type SessionStatus } from './purchases.ts'
 import { isFresh, isOver, requestDue, requestState, type RequestState } from './request.ts'
 import { formatKstDate } from '../../supabase/functions/_shared/core/time.ts'
 
@@ -37,8 +37,20 @@ export type BoardItem = {
   twin: boolean
 }
 
+// 주문 때문에 상담이 어떤 상태든 먼저 손대야 하는 일. 목록과 상세가 함께 쓴다.
+// 취소나 반품이 끝난 주문에 끝나지 않은 상담이 남아 있으면, 상담을 이어 가지 않고 상담도 취소하게 한다
+export function orderTodo(n: Pick<NaverSummary, 'product_order_status' | 'claim_status' | 'needs_review'> | null, sessions: { status: SessionStatus }[]): 'claim' | 'review' | 'closed' | null {
+  if (!n) return null
+  const tone = orderTone(n.product_order_status, n.claim_status)
+  if (tone === 'warning') return 'claim'
+  if (n.needs_review) return 'review'
+  return tone === 'closed' && sessions.some((s) => s.status !== 'completed' && s.status !== 'cancelled') ? 'closed' : null
+}
+
 // 한 건에 회차가 여럿일 때 대표를 고르는 순서. 묶음이 화면에 나오는 순서와는 다르다(새로 확정된 일정은 연락 중보다 먼저 알린다)
 const PICK: GroupKey[] = ['todo', 'fresh', 'calling', 'booked', 'waiting', 'completed', 'cancelled']
+// 고객이 아직 센터의 전화를 기다리는 상태
+const AWAITING: SessionStatus[] = ['unassigned', 'requested', 'unable']
 type Judged = Pick<BoardItem, 'group' | 'todo' | 'session' | 'request' | 'due'>
 type Source = Pick<PurchaseRow, 'paid_at' | 'created_at' | 'sessions'> & {
   applications: Pick<ApplicationSummary, 'client_phone' | 'guardian_phone' | 'consent_third_party' | 'submitted_at'> | null
@@ -87,17 +99,12 @@ export function boardItem(row: PurchaseRow, now: Date): BoardItem {
   const waited = waitedDays(row, now)
   const all = judged(row, now)
   const base: Judged = all[0] ?? { group: 'testOnly', todo: null, session: null, request: null, due: null }
-  // 주문이 취소되거나 바뀐 건은 상담이 어떤 상태든 먼저 확인한다
-  const n = row.naver_product_orders
-  const tone = n && orderTone(n.product_order_status, n.claim_status)
-  // 취소나 반품이 끝난 주문에 센터를 정하지 않은 상담이 남아 있으면, 다른 센터에 요청하지 않고 상담도 취소하게 한다
-  const left = base.session?.status === 'unassigned' || base.session?.status === 'unable'
-  const order: TodoKind | null = tone === 'warning' ? 'claim' : n?.needs_review ? 'review' : tone === 'closed' && left ? 'closed' : null
+  const order = orderTodo(row.naver_product_orders, row.sessions)
   const picked: Judged = order ? { ...base, group: 'todo', todo: order } : base
   return {
     row, block, waited, twin: false, ...picked,
     alsoFresh: picked.group === 'todo' && all.some((x) => x.group === 'fresh'),
-    lateSeq: all.find((x) => x.session !== picked.session && x.group === 'calling' && x.due?.late)?.session?.seq ?? null,
+    lateSeq: order === 'closed' ? null : all.find((x) => x.session !== picked.session && AWAITING.includes(x.session!.status) && x.due?.late)?.session?.seq ?? null,
   }
 }
 

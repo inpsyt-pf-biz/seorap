@@ -1,5 +1,5 @@
 import { assertEquals } from '@std/assert'
-import { type LineInput, lineStatus } from './lineStatus.ts'
+import { type LineInput, lineStatus, testsLeft } from './lineStatus.ts'
 
 const base: LineInput = {
   issueStatus: 'issued', cancelStatus: 'none', cancelRejectReason: null, examStatus: null,
@@ -78,6 +78,15 @@ Deno.test('11-1 코드 확인보다 실시함·전달함·취소·잠금이 먼�
   assertEquals(s({ codeExposedAt: at, lockReasons: ['admin_hold'] }).label, '확인 중')
 })
 Deno.test('12 실시 전', () => assertEquals(s({}), { label: '실시 전', tone: 'neutral', actions: ['launch', 'forward'] }))
+Deno.test('상담 전에 마칠 검사가 남았는지: 마쳤는지 모르면 maybe, 취소되거나 쓸 수 없는 줄은 세지 않는다', () => {
+  const at = '2026-10-22T15:30:00Z'
+  const left = (...list: Partial<LineInput>[]) => testsLeft(list.map(s))
+  const sent = { displayName: '홍길동', openedAt: null, codeExposed: false, direct: false }
+  assertEquals([left({}), left({ firstLaunchedAt: at }, {}), left({ forward: sent }), left({ lockReasons: ['counsel_pending'] })], ['yes', 'yes', 'yes', 'yes'])
+  assertEquals([left({ firstLaunchedAt: at }), left({ firstLaunchedAt: at }, { cancelStatus: 'cancelled' })], ['maybe', 'maybe'])
+  assertEquals([left({ examStatusEnabled: true, examStatus: 'completed' }), left({ cancelStatus: 'cancelled' }, { issueStatus: 'voided' }), left()], ['no', 'no', 'no'])
+  assertEquals(left({ examStatusEnabled: true, examStatus: 'in_progress', firstLaunchedAt: at }), 'yes')
+})
 Deno.test('취소 거부 사유는 note로', () => {
   const r = s({ cancelStatus: 'rejected', cancelRejectReason: '이미 실시한 검사예요' })
   assertEquals(r.label, '실시 전')

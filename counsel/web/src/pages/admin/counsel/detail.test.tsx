@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import type { Center } from '@counsel-core/centers.ts'
 import { CounselError } from '@counsel-core/errors.ts'
 import App from '../../../App'
@@ -41,7 +41,8 @@ const state = (caps: string[]): SessionState => ({
 })
 const ALL = ['session.assign', 'session.manage', 'purchase.manage', 'note.write']
 let go: ReturnType<typeof useNavigate>
-function Go() { go = useNavigate(); return null }
+let at: ReturnType<typeof useLocation>
+function Go() { go = useNavigate(); at = useLocation(); return null }
 const open = async (d: PurchaseDetail, caps = ALL, search = '') => {
   vi.mocked(getPurchaseDetail).mockResolvedValue(d)
   render(<SessionContext value={{ state: state(caps), signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={[`/admin/counsel/purchases/p1${search}`]}><App /><Go /></MemoryRouter></SessionContext>)
@@ -236,13 +237,34 @@ describe('확정된 상담', () => {
     await open(two, ALL, '?session=s0')
     expect(top()).not.toContain('1월 6일')
   })
+  it('보고 있는 회차를 주소에 적고, 주소의 회차가 바뀌면 따라간다', async () => {
+    const d = booked('2027-01-06T10:00:00Z')
+    await open({ ...d, sessions: [session({ id: 's0', seq: 1 }), { ...d.sessions[0], seq: 2 }], events: [...d.events, { ...sent, session_id: 's0' }] }, ALL, '?session=s0')
+    expect(top()).not.toContain('1월 6일')
+    act(() => { go('/admin/counsel/purchases/p1?session=s1') })
+    expect(top()).toContain('1월 6일')
+    fireEvent.click(button('1회차 예약 요청'))
+    expect(top()).not.toContain('1월 6일')
+    expect(at.search).toBe('?session=s0')
+  })
   it('취소 요청이 들어왔거나 취소된 주문에 상담이 남아 있으면 맨 위에 알린다', async () => {
     const naver = (product_order_status: string, claim_status: string | null) => ({ product_order_status, claim_status, needs_review: false }) as PurchaseDetail['naver']
     await open(detail({ naver: naver('PAYED', 'CANCEL_REQUEST') }))
     expect(screen.getByText('네이버 스마트스토어에서 요청 내용을 먼저 확인해 주세요').parentElement!.textContent).toContain('취소 요청')
     cleanup()
+    // 센터를 정하지 않은 회차면 요청 단추가 상담 취소 단추로 바뀐다
     await open(detail({ naver: naver('CANCELED', null), sessions: [session({ status: 'unable' })] }))
-    expect(screen.getByText(/상담도 취소해 주세요/)).toBeTruthy()
+    expect(top()).toContain('주문 취소상담도 취소해 주세요')
+    expect(screen.queryByRole('button', { name: '다른 센터에 요청하기' })).toBeNull()
+    fireEvent.click(button('상담 취소하기'))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    cleanup()
+    // 이미 확정된 회차면 일정은 그대로 보이고 위에서 알린다
+    const kept = booked('2027-01-06T10:00:00Z')
+    await open({ ...kept, naver: naver('CANCELED', null) })
+    expect(top()).toContain('1월 6일')
+    expect(screen.getByText('아직 끝나지 않은 상담이 있어요. 상담도 취소해 주세요')).toBeTruthy()
+    expect(button('상담 취소하기')).toBeTruthy()
     cleanup()
     await open(detail({ naver: naver('CANCELED', null), sessions: [session({ status: 'cancelled' })] }))
     expect(screen.queryByText(/상담도 취소해 주세요/)).toBeNull()

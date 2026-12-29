@@ -53,6 +53,7 @@ Deno.test('서랍이 넘긴 가능한 때 한 줄에서 상담 방식을 빼고 
   assertEquals(splitSchedule('평일 저녁, 토요일 오전 / 1월 6일부터 / 상관없음 / 연락: 평일 저녁', '상관없음', 1), { available: '평일 저녁, 토요일 오전, 1월 6일부터', call: '평일 저녁', wish: null })
   assertEquals(splitSchedule('평일 저녁 / 연락: 상관없음', null, 1), { available: '평일 저녁', call: '언제든 괜찮아요', wish: null })
   assertEquals(splitSchedule('평일 저녁 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁', '대면', 1), { available: '평일 저녁', call: '평일 저녁', wish: '1월 6일(수)' })
+  assertEquals(splitSchedule('시간은 고르지 않음 / 1월 4일부터', null, 1).available, '시간은 고르지 않음, 1월 4일부터')
   // 희망 상담일은 첫 상담으로 고른 날이다
   assertEquals(splitSchedule('평일 저녁 / 희망일: 1월 6일(수)', null, 2), { available: '평일 저녁', call: null, wish: null })
   // 직접 적은 글은 그대로 둔다. 방식과 같은 말이어도 가능한 때로 적은 것이다

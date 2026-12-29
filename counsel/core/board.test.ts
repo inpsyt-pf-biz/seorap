@@ -60,9 +60,12 @@ Deno.test('할 일: 주문이 취소되거나 바뀐 건은 상담 상태와 상
   assertEquals(at(row([ses('confirmed', { scheduled_at: '2027-01-01T19:00:00+09:00' })], { naver: claim, tests: ['unused'] })), 'claim')
 })
 
-Deno.test('할 일: 취소나 반품이 끝난 주문에는 센터 요청이 아니라 상담 취소를 알린다', () => {
-  for (const status of ['CANCELED', 'RETURNED']) for (const s of [ses('unable'), ses('unassigned')]) assertEquals(at(row([s], { naver: { product_order_status: status } })), 'closed')
+Deno.test('할 일: 취소나 반품이 끝난 주문에 상담이 남아 있으면 상담 취소를 알린다', () => {
+  for (const status of ['CANCELED', 'RETURNED']) for (const s of [ses('unable'), ses('unassigned'), ses('requested', { events: [sent()] }), ses('confirmed'), ses('confirmed', { scheduled_at: '2026-12-28T10:00:00+09:00' })]) assertEquals(at(row([s], { naver: { product_order_status: status } })), 'closed')
   assertEquals(at(row([ses('unable')], { naver: { product_order_status: 'CANCELED', needs_review: true } })), 'review')
+  // 대표 회차가 검사 안내여도, 새로 확정된 일정이어도 상담 취소가 먼저다
+  const gone = { naver: { product_order_status: 'CANCELED' }, tests: ['unused'] }
+  assertEquals([at(row([ses('confirmed', { scheduled_at: '2027-01-01T19:00:00+09:00' }), ses('unable', { id: 's2', seq: 2 })], gone)), at(row([ses('confirmed', { events: [booked()] })], gone))], ['closed', 'closed'])
   // 상담도 취소하면 할 일에서 내려간다
   assertEquals([at(row([ses('cancelled')], { naver: { product_order_status: 'CANCELED' } })), at(row([ses('completed')], { naver: { product_order_status: 'CANCELED' } }))], ['cancelled', 'completed'])
   assertEquals([text(row([ses('unable')], { naver: { product_order_status: 'CANCELED' } }))].map((x) => [x.tag?.label, x.main])[0], ['취소', '취소되거나 반품된 주문이에요. 상담도 취소해 주세요'])
@@ -86,6 +89,12 @@ Deno.test('대표 회차에 가린 다른 회차의 지난 연락 기한을 함�
   const x = late('2026-12-10T10:00:00+09:00', ses('unassigned'))
   assertEquals([x.todo, x.session?.seq, x.lateSeq], ['assign', 2, 1])
   assertEquals(late('2026-12-28T10:00:00+09:00', ses('unassigned')).lateSeq, null)
+  // 센터조차 정하지 않은 회차의 기한도 알린다
+  const hidden = (first: ListedSession, second: ListedSession) => boardItem(row([first, { ...second, id: 's2', seq: 2 }], { submitted: '2026-12-10T10:00:00+09:00', tests: ['unused'] }), NOW)
+  const y = hidden(ses('unable'), ses('confirmed', { scheduled_at: '2027-01-01T19:00:00+09:00' }))
+  assertEquals([y.todo, y.session?.seq, y.lateSeq], ['exam', 2, 1])
+  assertEquals(hidden(ses('unassigned'), ses('unable')).lateSeq, 1)
+  assertEquals(hidden(ses('confirmed'), ses('unassigned')).lateSeq, null)
   // 그 회차가 대표면 줄에 이미 나온다
   assertEquals(late('2026-12-10T10:00:00+09:00', ses('cancelled')).lateSeq, null)
 })

@@ -218,19 +218,23 @@ Deno.test({ name: '신청서 템플릿', sanitizeResources: false, sanitizeOps: 
     const code = `TF-${tag()}`
     await link(code, id)
     const r = await rpcOk<{ purchase_id: string }>(service.rpc('rpc_seorap_submit_application', { p: submission(id16(), code, id, 1) }))
-    type Row = { purchase_id: string; seq: number; status: string; scheduled_at: string | null; center_name: string | null; center_address?: string | null; center_phone?: string | null; duration_min?: number | null; method?: string | null; preferred_schedule?: string | null }
+    type Row = { purchase_id: string; seq: number; status: string; scheduled_at: string | null; center_name: string | null; center_address?: string | null; center_phone?: string | null; duration_min?: number | null; method?: string | null; preferred_schedule?: string | null; preferred_method?: string | null; first_contact?: boolean }
     const before = await rpcOk<Row[]>(service.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [r.purchase_id] }))
-    assertEquals(before, [{ purchase_id: r.purchase_id, seq: 1, status: 'unassigned', scheduled_at: null, center_name: null, preferred_schedule: '평일 저녁' }])
+    assertEquals(before, [{ purchase_id: r.purchase_id, seq: 1, status: 'unassigned', scheduled_at: null, center_name: null, preferred_schedule: '평일 저녁', preferred_method: before[0].preferred_method, first_contact: true }])
     const name = `[시험F] 센터 ${tag()}`
     const [c] = await sql`insert into counsel.centers (name, status, address, phone) values (${name}, 'active', '서울특별시 가상구 시험로 1', '02-0000-0000') returning id`
     // 센터에 요청만 한 동안에는 센터의 주소와 전화번호를 넘기지 않는다
     await sql`update counsel.sessions set status = 'requested', center_id = ${c.id} where purchase_id = ${r.purchase_id}`
     const asked = await rpcOk<Row[]>(service.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [r.purchase_id] }))
-    assertEquals(Object.keys(asked[0]).sort(), ['center_name', 'preferred_schedule', 'purchase_id', 'scheduled_at', 'seq', 'status'])
+    assertEquals(Object.keys(asked[0]).sort(), ['center_name', 'first_contact', 'preferred_method', 'preferred_schedule', 'purchase_id', 'scheduled_at', 'seq', 'status'])
     await sql`update counsel.sessions set status = 'confirmed', center_id = ${c.id}, scheduled_at = '2026-11-26T05:00:00Z', duration_min = 60, method = 'offline' where purchase_id = ${r.purchase_id}`
     const after = await rpcOk<Row[]>(service.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [r.purchase_id] }))
     assertEquals([after[0].status, Date.parse(after[0].scheduled_at!), after[0].center_name], ['confirmed', Date.parse('2026-11-26T05:00:00Z'), name])
     assertEquals([after[0].duration_min, after[0].method, after[0].center_address, after[0].center_phone, after[0].preferred_schedule], [60, 'offline', '서울특별시 가상구 시험로 1', '02-0000-0000', undefined])
+    // 한 번 확정됐다가 다시 요청하면 신청하고 처음 하는 연락이 아니다
+    await sql`insert into counsel.session_events (session_id, kind, from_status, to_status) select id, 'status_changed', 'requested', 'confirmed' from counsel.sessions where purchase_id = ${r.purchase_id}`
+    await sql`update counsel.sessions set status = 'requested', scheduled_at = null, duration_min = null, method = null where purchase_id = ${r.purchase_id}`
+    assertEquals((await rpcOk<Row[]>(service.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [r.purchase_id] })))[0].first_contact, false)
     assertEquals(await rpcOk(service.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [] })), [])
     assert((await rpcErr(admin.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [r.purchase_id] }))) !== 'no error')
   })
