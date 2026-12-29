@@ -1,7 +1,7 @@
 import { assertEquals } from '@std/assert'
 import {
   type FormDefinition, checkDefinition, checkAnswers, splitAnswers, summarizeAvailability, DEFAULT_AVAILABILITY,
-  hasProviders, takesAnswer, withProviders, ledgerConsents, pruneHidden, hiddenIds, fieldLabel, ageOn,
+  WISH_AVAILABILITY, fitAnswers, wishRange, hasProviders, takesAnswer, withProviders, ledgerConsents, pruneHidden, hiddenIds, fieldLabel, ageOn,
 } from './counselForm.ts'
 
 Deno.test('만 나이: 생일 전날까지는 하나 적고, 생일부터 하나 늘며, 날짜가 아니거나 미래면 없음', () => {
@@ -267,4 +267,53 @@ Deno.test('checkDefinition: 조건과 끼워 넣기는 앞 문항만 가리킨�
   assertEquals(checkDefinition(bad).map((p) => `${p.fieldId}:${p.problem}`).sort(), [
     'x:bad_condition', 'x:bad_reference', 'z:bad_condition', 'z:bad_reference',
   ])
+})
+
+// 희망 상담일을 달력으로 묻는 판 (개발 계획 2단계)
+const WISH: FormDefinition = { ...DEF, fields: DEF.fields.map((f) => (f.id === 'when' ? { ...f, availability: WISH_AVAILABILITY } : f)) }
+const wishAnswers = (wishDate?: string) => ({ ...OK_ANSWERS, when: { cells: ['weekday|evening', 'sat|morning'], ...(wishDate ? { wishDate } : {}), method: '대면', contactTime: '평일 저녁' } })
+
+Deno.test('희망 상담일: 내일 이후만 받고, 고르지 않아도 된다', () => {
+  const at = (d?: string) => checkAnswers(WISH, wishAnswers(d), '2026-12-29')
+  assertEquals([at('2026-12-30'), at('2027-01-06'), at()], [{}, {}, {}])
+  assertEquals([at('2026-12-29'), at('2026-12-01')], [{ when: 'past_date' }, { when: 'past_date' }])
+  // 없는 날과 1년을 넘는 날은 달력에서 고를 수 없다
+  assertEquals([at('2027-02-30'), at('2027-12-28'), at('2027-12-29')], [{ when: 'format' }, {}, { when: 'format' }])
+  // 묻지 않는 예전 판에는 답도 없어야 한다
+  assertEquals(checkAnswers(DEF, wishAnswers('2027-01-06'), '2026-12-29'), { when: 'format' })
+  assertEquals(wishRange('2026-12-29'), { min: '2026-12-30', max: '2027-12-28' })
+})
+
+Deno.test('원장에 넘기는 가능한 때: 글 한 줄에 희망일을 넣고, 고른 칸은 고객이 본 이름과 시간으로 함께 넘긴다', () => {
+  const s = splitAnswers(WISH, wishAnswers('2027-01-06'))
+  assertEquals(s.standard.preferred_schedule, '평일 저녁, 토요일 오전 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁')
+  assertEquals(s.availability, {
+    cells: [{ day: '평일', slot: '저녁', hours: '18~21시' }, { day: '토요일', slot: '오전', hours: '9~12시' }],
+    start_date: null, wish_date: '2027-01-06',
+  })
+  assertEquals(splitAnswers(DEF, OK_ANSWERS).availability?.start_date, '2026-11-10')
+})
+
+Deno.test('가능 시간대: 필수면 시간 칸을 꼭 골라야 하고, 선택이면 칸 없이 고른 답도 원장에 남는다', () => {
+  const when = { cells: [], wishDate: '2027-01-06', method: '대면', contactTime: '평일 저녁' }
+  assertEquals(checkAnswers(WISH, { ...OK_ANSWERS, when }, '2026-12-29'), { when: 'required' })
+  const optional: FormDefinition = { ...WISH, fields: WISH.fields.map((f) => (f.id === 'when' ? { ...f, required: false } : f)) }
+  assertEquals(checkAnswers(optional, { ...OK_ANSWERS, when }, '2026-12-29'), {})
+  assertEquals(checkAnswers(optional, { ...OK_ANSWERS, when: { ...when, wishDate: '2026-12-29' } }, '2026-12-29'), { when: 'past_date' })
+  const s = splitAnswers(optional, { ...OK_ANSWERS, when })
+  assertEquals([s.standard.preferred_schedule, s.standard.preferred_method], ['시간은 고르지 않음 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁', '대면'])
+  assertEquals(s.availability, { cells: [], start_date: null, wish_date: '2027-01-06' })
+  // 하위 질문을 모두 건너뛰었으면 빈 답이다
+  assertEquals(splitAnswers(optional, { ...OK_ANSWERS, when: { cells: [] } }).availability, null)
+})
+
+Deno.test('쓰다 만 답: 새 판에서 없어진 칸과 질문의 답을 지우고 나머지는 남긴다', () => {
+  const old = { ...OK_ANSWERS, when: { cells: ['weekday|evening', 'd1|s1'], startDate: '2026-11-10', method: '전화', contactTime: '평일 오후' } }
+  const today = '2026-12-29'
+  assertEquals(fitAnswers(WISH, old, today).when, { cells: ['weekday|evening'], contactTime: '평일 오후' })
+  assertEquals(checkAnswers(WISH, fitAnswers(WISH, old, today)), {})
+  assertEquals(fitAnswers(DEF, OK_ANSWERS, today), OK_ANSWERS)
+  assertEquals(fitAnswers(WISH, { name: '홍길동' }, today), { name: '홍길동' })
+  // 이미 지난 희망 상담일은 비운다
+  assertEquals([today, '2026-12-30'].map((d) => (fitAnswers(WISH, wishAnswers(d), today).when as { wishDate?: string }).wishDate), [undefined, '2026-12-30'])
 })

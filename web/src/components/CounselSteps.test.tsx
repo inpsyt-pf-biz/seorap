@@ -1,9 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { t } from '@core/copy.ko.ts'
-import type { Answers, FormDefinition } from '@core/counselForm.ts'
+import { type Answers, type FormDefinition, WISH_AVAILABILITY } from '@core/counselForm.ts'
 import CounselSteps from './CounselSteps'
 
 afterEach(cleanup)
@@ -210,5 +210,95 @@ describe('가능 시간대의 질문 아래 설명 (11-10)', () => {
     render(<H />)
     await userEvent.click(screen.getByRole('button', { name: t('steps.begin') }))
     expect(await screen.findByText('대면 상담은 서울시 마포구 홍대입구 인근의 직영 상담센터에서 진행됩니다.')).toBeTruthy()
+  })
+})
+
+describe('희망 상담일 (개발 계획 2단계)', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-12-29T10:00:00+09:00'), shouldAdvanceTime: true, toFake: ['Date'] }) })
+  afterEach(() => { vi.useRealTimers() })
+  const WISH: FormDefinition = { intro: '', fields: [{ id: 'when', type: 'availability', label: '상담 가능한 시간대', required: true, mapsTo: 'preferred_schedule', availability: WISH_AVAILABILITY }] }
+  const click = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
+  function open() {
+    const onSubmit = vi.fn()
+    function H() {
+      const [v, setV] = useState<Answers>({})
+      return <CounselSteps definition={WISH} value={v} onChange={setV} onSubmit={onSubmit} />
+    }
+    render(<H />)
+    return onSubmit
+  }
+  const toCalendar = async () => {
+    await click(t('steps.begin'))
+    await click('대면')
+    await click('평일 저녁 상담 가능')
+    await click(t('steps.next'))
+    await screen.findByRole('heading', { name: t('form.avail.wish') })
+  }
+
+  it('오늘까지는 고를 수 없고, 다음 달로 넘겨 고르면 확인 화면과 답에 남는다. 확인 화면에서 바로 고칠 수 있다', async () => {
+    const onSubmit = open()
+    await toCalendar()
+    expect(screen.getByText('상담센터에서 전화로 일정을 잡을 때 참고해요')).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '12월 29일(화)' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '12월 30일(수)' }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: t('form.calendar.prev') }).disabled).toBe(true)
+    await click(t('form.calendar.next'))
+    expect(screen.getByText('2027년 1월')).toBeTruthy()
+    await click('1월 6일(수)')
+    expect(screen.getByRole('status').textContent).toBe('1월 6일(수)')
+    await click(t('steps.next'))
+    await click('평일 저녁')
+    await screen.findByText(t('steps.review.title'))
+    await userEvent.click(screen.getByRole('button', { name: /희망하는 상담일을 알려 주세요/ }))
+    await click('1월 7일(목)')
+    await click(t('steps.next'))
+    expect((await screen.findByRole('button', { name: /희망하는 상담일을 알려 주세요/ })).textContent).toContain('1월 7일(목)')
+    await click(t('steps.submit'))
+    expect(onSubmit).toHaveBeenCalledWith({ when: { cells: ['weekday|evening'], wishDate: '2027-01-07', method: '대면', contactTime: '평일 저녁' } })
+  })
+
+  it('고르지 않고 넘어갈 수 있고, 고른 날을 다시 누르면 비워진다', async () => {
+    open()
+    await toCalendar()
+    expect(screen.getByRole('status').textContent).toBe(t('form.avail.wishNone'))
+    await click('12월 30일(수)')
+    expect(screen.queryByRole('button', { name: t('steps.skip') })).toBeNull()
+    await click('12월 30일(수)')
+    await click(t('steps.skip'))
+    await click('평일 저녁')
+    expect((await screen.findByRole('button', { name: /희망하는 상담일을 알려 주세요/ })).textContent).toContain(t('steps.review.empty'))
+  })
+
+  it('쓰다가 날이 지나 희망일이 지났으면, 내기 전에 달력으로 돌아가 다시 고르게 한다', async () => {
+    const onSubmit = open()
+    await toCalendar()
+    await click('12월 30일(수)')
+    await click(t('steps.next'))
+    await click('평일 저녁')
+    await screen.findByText(t('steps.review.title'))
+    vi.setSystemTime(new Date('2026-12-30T10:00:00+09:00'))
+    await click(t('steps.submit'))
+    expect(await screen.findByRole('heading', { name: t('form.avail.wish') })).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe(t('form.error.past_date'))
+    expect(screen.getByRole('status').textContent).toBe(t('form.avail.wishNone'))
+    expect(onSubmit).not.toHaveBeenCalled()
+    await click('12월 31일(목)')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await click(t('steps.next'))
+    await click('평일 저녁')
+    await click(t('steps.submit'))
+    expect(onSubmit).toHaveBeenCalledWith({ when: { cells: ['weekday|evening'], wishDate: '2026-12-31', method: '대면', contactTime: '평일 저녁' } })
+  })
+
+  it('달력 화면을 띄워 둔 채 날이 지났으면 비우고, 고르지 않고 넘어갈 수 있다', async () => {
+    open()
+    await toCalendar()
+    await click('12월 30일(수)')
+    vi.setSystemTime(new Date('2026-12-30T10:00:00+09:00'))
+    await click(t('steps.next'))
+    expect(screen.getByRole('alert').textContent).toBe(t('form.error.past_date'))
+    expect(screen.getByRole('status').textContent).toBe(t('form.avail.wishNone'))
+    await click(t('steps.skip'))
+    expect(await screen.findByRole('button', { name: '평일 저녁' })).toBeTruthy()
   })
 })

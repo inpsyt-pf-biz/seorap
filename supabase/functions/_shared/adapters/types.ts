@@ -1,5 +1,5 @@
 import type { CounselSessionRow } from '../core/counselBooking.ts'
-import type { ConsentRecord, FormDefinition, Provider } from '../core/counselForm.ts'
+import type { ConsentRecord, FormDefinition, LedgerAvailability, Provider } from '../core/counselForm.ts'
 
 export interface SmsAdapter {
   sendOtp(req: { messageId: string; toPhone: string; code: string }): Promise<{ accepted: boolean }>
@@ -32,6 +32,8 @@ export type CounselSubmission = {
   extra: { id: string; label: string; value: string }[]
   sensitive_extra: { id: string; label: string; value: string }[]
   consents: ConsentRecord[]
+  // 센터 시간표에 색으로 표시할 가능한 때와 희망 상담일
+  availability: LedgerAvailability | null
 }
 export interface CounselAdapter {
   formFor(manageCode: string): Promise<CounselFormRef | null>

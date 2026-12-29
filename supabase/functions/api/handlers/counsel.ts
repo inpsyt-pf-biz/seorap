@@ -1,6 +1,7 @@
 import type { CounselFormResponse, CounselSubmitResponse } from '../../_shared/core/apiTypes.ts'
 import { checkAnswers, hasProviders, ledgerConsents, splitAnswers, withProviders, type Answers } from '../../_shared/core/counselForm.ts'
 import { formatPhone } from '../../_shared/core/phone.ts'
+import { formatKstDate } from '../../_shared/core/time.ts'
 import { decrypt } from '../../_shared/crypto.ts'
 import { counsel, counselItems, type CounselItem } from '../lib/counsel.ts'
 import { db, must } from '../lib/db.ts'
@@ -73,15 +74,17 @@ export async function counselSubmit(req: Request): Promise<Response> {
   // 신청서를 연 뒤 관리자가 새 판을 게시했으면 다시 불러오게 한다 (동의 문구가 바뀌었을 수 있다)
   if (b.templateId !== form.templateId || b.version !== form.version) throw new ApiError('CONFLICT', { reason: 'form_changed' })
   const answers = b.answers as Answers
-  const problems = checkAnswers(form.definition, answers)
+  const now = new Date().toISOString()
+  const problems = checkAnswers(form.definition, answers, formatKstDate(now))
   if (Object.keys(problems).length) throw new ApiError('VALIDATION', { field: 'answers', problems })
 
   const split = splitAnswers(form.definition, answers)
   const ledger = await counsel(s).submit({
     naver_product_order_id: item.naverProductOrderId, external_order_id: item.externalOrderId, manage_code: item.manageCode!,
-    product_name: item.productName, template_id: form.templateId, template_version: form.version, submitted_at: new Date().toISOString(),
+    product_name: item.productName, template_id: form.templateId, template_version: form.version, submitted_at: now,
     application: { client_phone: await phoneOf(sess.recipientId), ...split.standard, ...split.sensitive, ...ledgerConsents(split.consents) },
     extra: split.extra, sensitive_extra: split.sensitiveExtra, consents: withProviders(split.consents, form.providers, hasProviders(form.definition)),
+    availability: split.availability,
   })
 
   must(await db().rpc('counsel_record_submission', {

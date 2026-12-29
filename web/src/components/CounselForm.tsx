@@ -2,11 +2,13 @@ import { Box, ButtonBase, Checkbox, Collapse, Divider, FormControlLabel, FormHel
 import { type ReactElement, useState } from 'react'
 import {
   type AnswerProblem, type Answers, type AvailabilityAnswer, type AvailabilityLabel, type FormDefinition, type FormField, type Provider, DEFAULT_AVAILABILITY, LIMITS,
-  fieldLabel, hiddenIds,
+  fieldLabel, hiddenIds, wishRange,
 } from '@core/counselForm.ts'
 import { type CopyKey, t } from '@core/copy.ko.ts'
+import { formatKstDate } from '@core/time.ts'
 import { tokens } from '../theme/seorap'
 import Choice from './Choice'
+import DayCalendar from './DayCalendar'
 
 // 상담 신청서 화면 부품 (B2). 서랍 신청서 화면과 상담 어드민 미리보기가 같이 쓴다.
 // 값은 부모가 들고 있고(onChange 로 바뀐 답 전체를 돌려준다), 검사는 counselForm.checkAnswers 로 부모가 한다.
@@ -93,6 +95,14 @@ function Availability({ f, value, onChange, disabled }: { f: FormField; value: A
             onChange={(e) => onChange({ ...a, startDate: e.target.value || undefined })}
             slotProps={{ htmlInput: { 'aria-label': text('start') } }}
           />
+        </Stack>
+      )}
+      {cfg.askWishDate && (
+        <Stack spacing={1}>
+          <Typography variant="body1" sx={{ fontWeight: 500 }}>{text('wish')}</Typography>
+          <Help text={cfg.helps?.wish} />
+          <DayCalendar value={a.wishDate} {...wishRange(formatKstDate(new Date().toISOString()))} empty={t('form.avail.wishNone')} disabled={disabled}
+            onChange={(wishDate) => onChange({ ...a, wishDate })} />
         </Stack>
       )}
       {([['method', 'method', cfg.methods], ['contactTime', 'contact', cfg.contactTimes]] as const).map(([key, label, opts]) =>

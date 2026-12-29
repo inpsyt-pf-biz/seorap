@@ -3,18 +3,20 @@ import { visuallyHidden } from '@mui/utils'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   type AnswerProblem, type Answers, type AvailabilityAnswer, type AvailabilityLabel, type FormDefinition, type FormField, type Provider,
-  DEFAULT_AVAILABILITY, LIMITS, ageOn, answerText, checkAnswers, fieldLabel, hiddenIds, pruneHidden, takesAnswer,
+  DEFAULT_AVAILABILITY, LIMITS, ageOn, answerText, checkAnswers, dayLabel, fieldLabel, fitAnswers, hiddenIds, pruneHidden, summarizeAvailability, takesAnswer, wishRange,
 } from '@core/counselForm.ts'
 import { type CopyKey, t } from '@core/copy.ko.ts'
+import { formatKstDate } from '@core/time.ts'
 import { tokens } from '../theme/seorap'
 import Choice from './Choice'
 import ConsentSheet from './ConsentSheet'
+import DayCalendar from './DayCalendar'
 import { Providers } from './CounselForm'
 
 // 상담 신청서 단계형 화면 (11-10). 한 화면에 질문 하나, 고르는 질문은 누르면 0.25초 뒤 다음으로 넘어간다.
 // 답·검사·숨김 규칙은 counselForm(엔진)이 정하고, 이 부품은 순서와 넘김만 맡는다. 값은 부모가 들고 있다.
 
-type AvailPart = 'method' | 'cells' | 'start' | 'contact'
+type AvailPart = 'method' | 'cells' | 'start' | 'wish' | 'contact'
 type Step =
   | { key: 'start' }
   | { key: 'review' }
@@ -46,7 +48,7 @@ function buildSteps(def: FormDefinition, answers: Answers): Step[] {
       const cfg = f.availability ?? DEFAULT_AVAILABILITY
       const parts: AvailPart[] = [
         ...(cfg.methods.length ? ['method' as const] : []), 'cells',
-        ...(cfg.askStartDate ? ['start' as const] : []), ...(cfg.contactTimes.length ? ['contact' as const] : []),
+        ...(cfg.askStartDate ? ['start' as const] : []), ...(cfg.askWishDate ? ['wish' as const] : []), ...(cfg.contactTimes.length ? ['contact' as const] : []),
       ]
       parts.forEach((part, j) => out.push({ key: `${f.id}:${part}`, kind: 'avail', f, part, notes: j === 0 ? notes : [] }))
     } else {
@@ -58,9 +60,18 @@ function buildSteps(def: FormDefinition, answers: Answers): Step[] {
   return out
 }
 
-// 문항이 처음 나오는 단계 (가능 시간대는 칸 고르기)
-const stepOf = (steps: Step[], id: string) =>
-  steps.find((s) => s.key === id || s.key === `${id}:cells`)?.key ?? 'start'
+// 문제를 고칠 수 있는 단계 (가능 시간대는 칸 고르기, 지난 날짜는 희망 상담일)
+const stepOf = (steps: Step[], id: string, p: AnswerProblem) =>
+  steps.find((s) => s.key === id || s.key === `${id}:${p === 'past_date' ? 'wish' : 'cells'}`)?.key ?? 'start'
+
+// 가능 시간대의 하위 질문 하나에 한 답. 확인 화면이 질문마다 한 줄로 보인다
+function partText(f: FormField, part: AvailPart, a: AvailabilityAnswer | undefined): string {
+  if (part === 'cells') return a?.cells?.length ? summarizeAvailability(f.availability ?? DEFAULT_AVAILABILITY, { cells: a.cells }) : ''
+  if (part === 'start') return a?.startDate ? dayLabel(a.startDate) : ''
+  if (part === 'wish') return a?.wishDate ? dayLabel(a.wishDate) : ''
+  return (part === 'method' ? a?.method : a?.contactTime) ?? ''
+}
+const partLabel = (f: FormField, part: Exclude<AvailPart, 'cells'>) => f.availability?.labels?.[part] || t(`form.avail.${part}`)
 
 type Props = {
   definition: FormDefinition
@@ -127,6 +138,8 @@ const digitsOf = (f: FormField, v: unknown) => {
   const d = toDigits(v)
   return isBirth(f) && d.length === 8 ? d.slice(2) : d
 }
+// 희망 상담일은 한국 날짜로 센다 (서버와 같은 기준)
+const kstToday = () => formatKstDate(new Date().toISOString())
 const pad = (n: number) => String(n).padStart(2, '0')
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
 // 신청자 생년월일 칸이면 만 나이를 붙인다 (다른 날짜 문항은 나이가 아니다)
@@ -184,14 +197,20 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
     if (s && 'kind' in s && s.f.type === 'date') setDigits(digitsOf(s.f, value[s.f.id]))
   }
 
+  // 문제를 알린다. 지난 희망 상담일은 달력에서 다시 눌러 지울 수 없으니 비워, 새로 고르거나 건너뛸 수 있게 한다
+  const show = (p: AnswerProblem) => {
+    if (p === 'past_date') onChange(fitAnswers(def, value, kstToday()))
+    setProblem(p)
+  }
+
   // 서버가 문제를 돌려주면 첫 문제 질문으로 (화면이 서버 응답에 맞추는 동기화)
   useEffect(() => {
     if (!errors) return
     const first = def.fields.find((f) => errors[f.id])
     if (!first) return
     const s = buildSteps(def, value)
-    setCur(first.type === 'consent' && first.consentKind !== 'sensitive' ? 'start' : stepOf(s, first.id))
-    setProblem(errors[first.id])
+    setCur(first.type === 'consent' && first.consentKind !== 'sensitive' ? 'start' : stepOf(s, first.id, errors[first.id]))
+    show(errors[first.id])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errors])
 
@@ -225,7 +244,11 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
 
   // 이 질문의 답을 검사하고 넘어간다
   const confirm = (s: QStep) => {
-    if (s.kind === 'avail' && s.part !== 'cells') { advance(value); return }
+    if (s.kind === 'avail' && s.part !== 'cells') {
+      const past = s.part === 'wish' && checkAnswers(def, value, kstToday())[s.f.id] === 'past_date'
+      if (past) show('past_date'); else advance(value)
+      return
+    }
     let ans = value
     // 날짜: 칸에 쓴 숫자를 지금 읽는다 (19·20으로 시작하는 6자리 생년월일은 여기서 6자리로 읽힌다)
     if (s.f.type === 'date' && digits !== '') {
@@ -256,11 +279,11 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
 
   const submit = () => {
     const ans = pruneHidden(def, value)
-    const problems = checkAnswers(def, ans)
+    const problems = checkAnswers(def, ans, kstToday())
     const first = def.fields.find((f) => problems[f.id])
     if (first) {
-      setCur(isStartConsent(first) ? 'start' : stepOf(buildSteps(def, ans), first.id))
-      setProblem(problems[first.id]); setStartErr(isStartConsent(first))
+      setCur(isStartConsent(first) ? 'start' : stepOf(buildSteps(def, ans), first.id, problems[first.id]))
+      show(problems[first.id]); setStartErr(isStartConsent(first))
       return
     }
     if (!preview) onSubmit(ans)
@@ -342,29 +365,30 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
       </Stack>
     )
   } else if (step.key === 'review') {
-    const hidden = hiddenIds(def, value)
-    const rows = def.fields.filter((f) => takesAnswer(f) && f.type !== 'consent' && !hidden.has(f.id))
-    const all = buildSteps(def, value)
+    // 가능 시간대는 물어본 질문마다 한 줄씩 보여, 고칠 질문으로 바로 간다
+    const rows = questions.filter((q) => q.kind !== 'sens').map((q) => {
+      const v = value[q.f.id]
+      if (q.kind === 'avail') return { key: q.key, label: q.part === 'cells' ? fieldLabel(def, q.f, value) : partLabel(q.f, q.part), text: partText(q.f, q.part, v as AvailabilityAnswer | undefined) }
+      const empty = v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
+      return { key: q.key, label: fieldLabel(def, q.f, value), text: empty ? '' : q.f.type === 'date' ? dateText(q.f, String(v)) : answerText(q.f, v) }
+    })
     body = (
       <Stack spacing={2} sx={{ flex: 1 }}>
         {title(t('steps.review.title'), <Help text={t('steps.review.body')} />)}
         {/* 11-10 검수: 표처럼 좌우로 두지 않고, 흰 카드 안에 질문(작은 회색) 위 · 답(크고 진하게) 아래로 쌓는다 */}
         <Box sx={{ bgcolor: tokens.surface[0], border: `1px solid ${tokens.surface[200]}`, borderRadius: tokens.radius.card, overflow: 'hidden' }}>
-          {rows.map((f, i) => {
-            const v = value[f.id]
-            const empty = v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
-              || (f.type === 'availability' && !(v as AvailabilityAnswer).cells?.length)
-            const text = empty ? t('steps.review.empty') : f.type === 'date' ? dateText(f, String(v)) : answerText(f, v)
+          {rows.map((r, i) => {
+            const empty = !r.text
             return (
               <ButtonBase
-                key={f.id} onClick={() => { setBackToReview(true); goTo(stepOf(all, f.id)) }}
+                key={r.key} onClick={() => { setBackToReview(true); goTo(r.key) }}
                 sx={{
                   width: '100%', px: 2, py: 1.75, gap: 1.5, alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left',
                   borderTop: i ? `1px solid ${tokens.surface[200]}` : 'none',
                 }}
               >
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: tokens.text.secondary, wordBreak: 'keep-all' }}>{fieldLabel(def, f, value)}</Typography>
+                  <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: tokens.text.secondary, wordBreak: 'keep-all' }}>{r.label}</Typography>
                   <Typography
                     sx={{
                       mt: 0.5, fontSize: 16, lineHeight: 1.5, fontWeight: empty ? 400 : 600,
@@ -373,7 +397,7 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
                       display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 4, overflow: 'hidden',
                     }}
                   >
-                    {text}
+                    {empty ? t('steps.review.empty') : r.text}
                   </Typography>
                 </Box>
                 <Typography sx={{ flexShrink: 0, fontSize: 13, lineHeight: 1.5, fontWeight: 600, color: tokens.teal[700] }}>{t('steps.review.edit')}</Typography>
@@ -425,6 +449,7 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
       const cfg = f.availability ?? DEFAULT_AVAILABILITY
       const a: AvailabilityAnswer = (v as AvailabilityAnswer | undefined) ?? { cells: [] }
       const text = (k: AvailabilityLabel) => cfg.labels?.[k] || t(`form.avail.${k}`)
+      const range = wishRange(kstToday())
       const put = (patch: Partial<AvailabilityAnswer>) => ({ ...value, [f.id]: { ...a, ...patch } })
       if (s.part === 'cells') {
         const toggle = (cell: string) => set(f.id, { ...a, cells: a.cells.includes(cell) ? a.cells.filter((c) => c !== cell) : [...a.cells, cell] })
@@ -460,6 +485,16 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
               slotProps={{ htmlInput: { 'aria-label': text('start') } }}
             />
             {bottom(s, !a.startDate)}
+          </Stack>
+        )
+      } else if (s.part === 'wish') {
+        body = (
+          <Stack spacing={2.5} sx={{ flex: 1 }}>
+            {notes}
+            {title(text('wish'), <Help text={cfg.helps?.wish} />)}
+            <DayCalendar value={a.wishDate} {...range} empty={t('form.avail.wishNone')} onChange={(wishDate) => set(f.id, { ...a, wishDate })} />
+            <ErrorText p={problem} />
+            {bottom(s, !a.wishDate)}
           </Stack>
         )
       } else {

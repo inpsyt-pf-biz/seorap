@@ -69,6 +69,10 @@ Deno.test('상담: 필수 답이 비거나 판이 바뀌었으면 거부', async
   assertEquals([old.body.error?.code, old.body.error?.extra?.reason], ['CONFLICT', 'form_changed'])
   const sensitive = await c.call('counsel/submit', { orderId, templateId: form.templateId, version: form.version, answers: { ...OK, drug: '수면제' }, clientRequestId: rid() })
   assertEquals(sensitive.body.error?.extra?.problems, { drug: 'consent_needed' })
+  // 희망 상담일은 한국 날짜로 내일부터. 화면을 거치지 않은 오늘 날짜는 서버가 막는다
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+  const past = await c.call('counsel/submit', { orderId, templateId: form.templateId, version: form.version, answers: { ...OK, when: { ...OK.when, wishDate: today } }, clientRequestId: rid() })
+  assertEquals(past.body.error?.extra?.problems, { when: 'past_date' })
 })
 
 Deno.test('상담: 제출해도 검사는 잠겨 있고 카드는 연락 대기, 다시 내도 한 번만', async () => {

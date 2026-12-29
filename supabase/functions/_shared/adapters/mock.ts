@@ -45,7 +45,7 @@ export const MOCK_COUNSEL_FORM: FormDefinition = {
     { id: 'c2', type: 'consent', label: '민감정보 수집·이용 동의(선택)', consentKind: 'sensitive' },
     { id: 'name', type: 'short', label: '성함', required: true, mapsTo: 'client_name' },
     { id: 'nick', type: 'short', label: '닉네임' },
-    { id: 'when', type: 'availability', label: '상담 가능한 시간대', required: true, mapsTo: 'preferred_schedule', availability: DEFAULT_AVAILABILITY },
+    { id: 'when', type: 'availability', label: '상담 가능한 시간대', required: true, mapsTo: 'preferred_schedule', availability: { ...DEFAULT_AVAILABILITY, askWishDate: true } },
     { id: 'drug', type: 'long', label: '복용 약물', sensitive: true, mapsTo: 'medication_diagnosis' },
   ],
 }
@@ -64,6 +64,8 @@ export function mockCounsel(): CounselAdapter {
       if (s.manage_code === 'MOCK-FAIL') throw new Error('mock counsel submit failed')
       // 번호가 없으면 센터가 전화할 수 없다. 서랍이 빠뜨리면 시험이 실패하게 막는다
       if (!/^01\d-\d{3,4}-\d{4}$/.test(String(s.application.client_phone ?? ''))) throw new Error('mock counsel submit: client_phone missing')
+      // 고른 칸이 빠지면 센터 시간표에 가능한 때를 칠할 수 없다
+      if (!s.availability?.cells.length) throw new Error('mock counsel submit: availability missing')
       return { purchaseId: crypto.randomUUID(), created: true }
     },
     // 그 밖의 구매 건은 센터 배정 전(대기)

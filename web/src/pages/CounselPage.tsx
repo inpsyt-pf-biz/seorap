@@ -2,8 +2,9 @@ import { Box, Button, Stack, Typography } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type { CounselFormResponse } from '@core/apiTypes.ts'
-import { type AnswerProblem, type Answers, type FormDefinition, checkAnswers, takesAnswer } from '@core/counselForm.ts'
+import { type AnswerProblem, type Answers, type FormDefinition, checkAnswers, fitAnswers, takesAnswer } from '@core/counselForm.ts'
 import { t } from '@core/copy.ko.ts'
+import { formatKstDate } from '@core/time.ts'
 import CounselSteps from '../components/CounselSteps'
 import Wordmark from '../components/Wordmark'
 import { api, ApiError } from '../lib/api'
@@ -11,12 +12,13 @@ import { tokens } from '../theme/seorap'
 import StatePage from './StatePage'
 
 // 쓰던 답을 이 탭에 잠깐 둔다 (카톡에서 다른 앱을 다녀와 화면이 새로 열려도 이어 쓰게). 민감정보 답은 두지 않고, 내면 지운다
+const kstToday = () => formatKstDate(new Date().toISOString())
 const draftKey = (orderId: string) => `seorap.counsel.draft.${orderId}`
 function loadDraft(orderId: string, def: FormDefinition): Answers {
   try {
     const raw = JSON.parse(sessionStorage.getItem(draftKey(orderId)) ?? '{}') as Answers
     const ok = new Set(def.fields.filter((f) => takesAnswer(f) && !f.sensitive).map((f) => f.id))
-    return Object.fromEntries(Object.entries(raw).filter(([id]) => ok.has(id)))
+    return fitAnswers(def, Object.fromEntries(Object.entries(raw).filter(([id]) => ok.has(id))), kstToday())
   } catch { return {} }
 }
 function saveDraft(orderId: string, def: FormDefinition, a: Answers) {
@@ -76,7 +78,7 @@ export default function CounselPage() {
   const reload = async () => {
     const f = await api<CounselFormResponse>('counsel/form', { orderId })
     setForm(f)
-    setAnswers((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => f.definition.fields.some((x) => x.id === id))))
+    setAnswers((prev) => fitAnswers(f.definition, Object.fromEntries(Object.entries(prev).filter(([id]) => f.definition.fields.some((x) => x.id === id))), kstToday()))
   }
 
   const change = (a: Answers) => { setAnswers(a); if (form) saveDraft(orderId, form.definition, a) }
@@ -84,7 +86,7 @@ export default function CounselPage() {
   // 단계형 화면이 숨은 문항의 답을 뺀 답을 넘긴다
   const submit = async (ready: Answers) => {
     if (!form || busyRef.current) return
-    const problems = checkAnswers(form.definition, ready)
+    const problems = checkAnswers(form.definition, ready, kstToday())
     if (Object.keys(problems).length) { setErrors(problems); setMessage(t('counsel.fix')); return }
     busyRef.current = true; setBusy(true); setMessage(null)
     try {

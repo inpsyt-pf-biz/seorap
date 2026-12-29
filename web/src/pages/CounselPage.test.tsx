@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoxResponse, CounselFormResponse } from '@core/apiTypes.ts'
 import type { Booking } from '@core/counselBooking.ts'
 import { t } from '@core/copy.ko.ts'
-import { DEFAULT_AVAILABILITY } from '@core/counselForm.ts'
+import { DEFAULT_AVAILABILITY, WISH_AVAILABILITY } from '@core/counselForm.ts'
 import BoxPage from './BoxPage'
 import CounselPage from './CounselPage'
 
@@ -130,6 +130,28 @@ describe('상담 신청서 화면', () => {
     // 동의도 남아 있어 약관 시트 없이 바로 첫 질문으로
     await userEvent.click(await screen.findByRole('button', { name: t('steps.begin') }))
     expect(((await screen.findByLabelText('성함')) as HTMLInputElement).value).toBe('홍길동')
+  })
+
+  it('쓰는 사이 희망 상담일을 묻는 새 판이 나오면, 없어진 질문의 답만 지워 끝까지 낼 수 있다', async () => {
+    const calls = stubApi({
+      'counsel/form': () => { const f = FORM(2); f.definition.fields[3].availability = WISH_AVAILABILITY; return json(200, f) },
+      'counsel/submit': () => json(200, { submitted: true }),
+    })
+    sessionStorage.setItem(`seorap.counsel.draft.${ORDER}`, JSON.stringify({ c1: true, name: '홍길동', when: { cells: ['weekday|evening'], startDate: '2026-11-10' } }))
+    open()
+    await userEvent.click(await screen.findByRole('button', { name: t('steps.begin') }))
+    await screen.findByLabelText('성함')
+    await userEvent.click(screen.getByRole('button', { name: t('steps.next') }))
+    await userEvent.click(await screen.findByRole('button', { name: t('steps.skip') }))
+    await screen.findByRole('button', { name: '평일 저녁 상담 가능' })
+    await userEvent.click(screen.getByRole('button', { name: t('steps.next') }))
+    await screen.findByRole('heading', { name: t('form.avail.wish') })
+    await userEvent.click(screen.getByRole('button', { name: t('steps.skip') }))
+    await screen.findByRole('heading', { name: t('form.avail.contact') })
+    await userEvent.click(screen.getByRole('button', { name: t('steps.skip') }))
+    await userEvent.click(await screen.findByRole('button', { name: t('steps.submit') }))
+    expect(await screen.findByText(t('counsel.done.title'))).toBeTruthy()
+    expect(calls.at(-1)!.body.answers).toEqual({ c1: true, name: '홍길동', when: { cells: ['weekday|evening'] } })
   })
 
   it('제공받는 업체 정보는 제3자 제공 약관 시트 안에 "N곳"으로 접혀 있고, 누르면 업체명·전화·주소가 보인다', async () => {

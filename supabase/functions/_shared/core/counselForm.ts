@@ -1,5 +1,6 @@
 // 상담 신청서 템플릿의 문항 정의와 답 검사 (B2). 서랍 신청서 화면·서랍 서버·상담 어드민(편집·미리보기·원장 저장)이 같이 쓴다.
 // 정의는 상담 어드민에서 게시한 판(form_template_versions.definition)에 JSON 으로 들어 있다.
+import { addDays } from './time.ts'
 
 // providers: 제공받는 업체 정보(11-04). 글을 쓰지 않고, 상담 어드민의 운영 중인 협력센터 목록이 들어간다
 export type FieldType = 'consent' | 'notice' | 'section' | 'providers' | 'short' | 'long' | 'single' | 'multi' | 'date' | 'availability'
@@ -18,6 +19,8 @@ export type AvailabilityConfig = {
   days: { id: string; label: string }[]
   slots: { id: string; label: string; hours: string }[]
   askStartDate: boolean
+  // 희망 상담일을 달력으로 묻는다. 예전 판에는 이 칸이 없고, 없으면 묻지 않는다
+  askWishDate?: boolean
   methods: string[]
   contactTimes: string[]
   // 신청서에 보이는 안내·질문 문구. 비우면 서랍 기본 문구(form.avail.*)
@@ -25,8 +28,8 @@ export type AvailabilityConfig = {
   // 11-10 질문 아래 작은 설명 (예: 상담 방식 → "대면 상담은 서울시 마포구 홍대입구 인근의 직영 상담센터에서 진행됩니다.")
   helps?: Partial<Record<AvailabilityHelp, string>>
 }
-export type AvailabilityLabel = 'pick' | 'start' | 'method' | 'contact'
-export type AvailabilityHelp = 'start' | 'method' | 'contact'
+export type AvailabilityLabel = 'pick' | 'start' | 'wish' | 'method' | 'contact'
+export type AvailabilityHelp = 'start' | 'wish' | 'method' | 'contact'
 export const DEFAULT_AVAILABILITY: AvailabilityConfig = {
   days: [{ id: 'weekday', label: '평일' }, { id: 'sat', label: '토요일' }, { id: 'sun', label: '일요일' }],
   slots: [
@@ -39,6 +42,10 @@ export const DEFAULT_AVAILABILITY: AvailabilityConfig = {
   contactTimes: ['평일 오전', '평일 오후', '평일 저녁', '상관없음'],
 }
 
+// 새로 만드는 가능 시간대 문항: 언제부터 되는지 대신 희망하는 상담일을 달력으로 묻는다
+export const WISH_AVAILABILITY: AvailabilityConfig = {
+  ...DEFAULT_AVAILABILITY, askStartDate: false, askWishDate: true, helps: { wish: '상담센터에서 전화로 일정을 잡을 때 참고해요' },
+}
 export type FormField = {
   id: string
   type: FieldType
@@ -64,7 +71,7 @@ export type Provider = { name: string; phone: string | null; address: string | n
 export const hasProviders = (def: FormDefinition) => def.fields.some((f) => f.type === 'providers')
 
 // 가능 시간대 답: 고른 칸은 "요일id|시간대id"
-export type AvailabilityAnswer = { cells: string[]; startDate?: string; method?: string; contactTime?: string }
+export type AvailabilityAnswer = { cells: string[]; startDate?: string; wishDate?: string; method?: string; contactTime?: string }
 export type AnswerValue = string | string[] | boolean | AvailabilityAnswer
 export type Answers = Record<string, unknown>
 
@@ -121,20 +128,27 @@ export function checkDefinition(def: FormDefinition): DefinitionProblem[] {
   return out
 }
 
-export type AnswerProblem = 'required' | 'option' | 'format' | 'too_long' | 'unknown' | 'consent_needed'
+export type AnswerProblem = 'required' | 'option' | 'format' | 'too_long' | 'unknown' | 'consent_needed' | 'past_date'
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s)
 
+// 가능 시간대 문항은 하위 질문이 여럿이다. 꼭 답할 것은 시간 칸이고, 선택 문항이면 칸 없이 다른 답만 있을 수 있다
+const noCells = (a: AvailabilityAnswer) => !(Array.isArray(a.cells) && a.cells.length)
 function isEmpty(f: FormField, v: unknown): boolean {
   if (v === undefined || v === null) return true
   if (f.type === 'consent') return v !== true
   if (f.type === 'multi') return !Array.isArray(v) || v.length === 0
-  if (f.type === 'availability') return !(typeof v === 'object' && Array.isArray((v as AvailabilityAnswer).cells) && (v as AvailabilityAnswer).cells.length > 0)
+  if (f.type === 'availability') {
+    const a = v as AvailabilityAnswer
+    return typeof v !== 'object' || (noCells(a) && !a.startDate && !a.wishDate && !a.method && !a.contactTime)
+  }
   return typeof v !== 'string' || v.trim() === ''
 }
 
-function checkOne(f: FormField, v: unknown): AnswerProblem | null {
+const cellsOf = (cfg: AvailabilityConfig) => new Set(cfg.days.flatMap((d) => cfg.slots.map((s) => `${d.id}|${s.id}`)))
+
+function checkOne(f: FormField, v: unknown, today?: string): AnswerProblem | null {
   switch (f.type) {
     case 'consent': return typeof v === 'boolean' ? null : 'format'
     case 'short': case 'long':
@@ -154,19 +168,23 @@ function checkOne(f: FormField, v: unknown): AnswerProblem | null {
       const a = v as AvailabilityAnswer
       const cfg = f.availability ?? DEFAULT_AVAILABILITY
       if (typeof a !== 'object' || !Array.isArray(a.cells)) return 'format'
-      const cells = new Set(cfg.days.flatMap((d) => cfg.slots.map((s) => `${d.id}|${s.id}`)))
+      const cells = cellsOf(cfg)
       if (!a.cells.every((c) => cells.has(c))) return 'option'
       if (a.startDate !== undefined && a.startDate !== '' && !(cfg.askStartDate && isDate(a.startDate))) return 'format'
+      if (a.wishDate !== undefined && a.wishDate !== '' && !(cfg.askWishDate && isDate(a.wishDate))) return 'format'
       if (a.method !== undefined && a.method !== '' && !cfg.methods.includes(a.method)) return 'option'
       if (a.contactTime !== undefined && a.contactTime !== '' && !cfg.contactTimes.includes(a.contactTime)) return 'option'
-      return null
+      // 쓰다 만 신청서를 며칠 뒤에 이어 내면 골라 둔 날이 지나 있을 수 있다
+      if (!today || !a.wishDate) return null
+      const { min, max } = wishRange(today)
+      return a.wishDate < min ? 'past_date' : a.wishDate > max ? 'format' : null
     }
     default: return 'unknown'
   }
 }
 
-// 문항 id → 문제. 빈 객체면 통과. 화면과 서버가 같은 함수로 검사한다
-export function checkAnswers(def: FormDefinition, answers: Answers): Record<string, AnswerProblem> {
+// 문항 id → 문제. 빈 객체면 통과. 화면과 서버가 같은 함수로 검사한다. today(한국 날짜)를 주면 희망 상담일이 내일 이후인지도 본다
+export function checkAnswers(def: FormDefinition, answers: Answers, today?: string): Record<string, AnswerProblem> {
   const out: Record<string, AnswerProblem> = {}
   const byId = new Map(def.fields.filter(takesAnswer).map((f) => [f.id, f]))
   for (const k of Object.keys(answers)) if (!byId.has(k)) out[k] = 'unknown'
@@ -179,11 +197,10 @@ export function checkAnswers(def: FormDefinition, answers: Answers): Record<stri
       if (!isEmpty(f, v)) out[f.id] = f.sensitive && !sensitiveAgreed ? 'consent_needed' : 'unknown'
       continue
     }
-    if (isEmpty(f, v)) {
-      if (f.required) out[f.id] = 'required'
-      continue
-    }
-    const p = checkOne(f, v)
+    const empty = isEmpty(f, v)
+    if (f.required && (empty || (f.type === 'availability' && noCells(v as AvailabilityAnswer)))) { out[f.id] = 'required'; continue }
+    if (empty) continue
+    const p = checkOne(f, v, today)
     if (p) { out[f.id] = p; continue }
     if (f.sensitive && !sensitiveAgreed) out[f.id] = 'consent_needed'
   }
@@ -248,15 +265,20 @@ function monthDay(iso: string): string {
   return `${m}월 ${d}일`
 }
 
-// "평일 오후·저녁, 토요일 오전 / 11월 10일부터 / 화상 / 연락: 평일 오후" (상담 원장 희망 일정 칸에 넣는 한 줄)
+// '1월 6일(수)'
+export const dayLabel = (iso: string) => `${monthDay(iso)}(${'일월화수목금토'[new Date(`${iso}T00:00:00Z`).getUTCDay()]})`
+
+// "평일 오후·저녁, 토요일 오전 / 11월 10일부터 / 희망일: 11월 12일(목) / 화상 / 연락: 평일 오후" (상담 원장 희망 일정 칸에 넣는 한 줄)
 export function summarizeAvailability(cfg: AvailabilityConfig, a: AvailabilityAnswer): string {
   const picked = new Set(a.cells)
   const days = cfg.days
     .map((d) => ({ d, slots: cfg.slots.filter((s) => picked.has(`${d.id}|${s.id}`)) }))
     .filter((x) => x.slots.length)
     .map((x) => `${x.d.label} ${x.slots.map((s) => s.label).join('·')}`)
-  const parts = [days.join(', ')]
+  // 첫 자리는 늘 가능한 때다 (상담 어드민이 이 순서로 나눠 보인다)
+  const parts = [days.join(', ') || '시간은 고르지 않음']
   if (a.startDate) parts.push(`${monthDay(a.startDate)}부터`)
+  if (a.wishDate) parts.push(`희망일: ${dayLabel(a.wishDate)}`)
   if (a.method) parts.push(a.method)
   if (a.contactTime) parts.push(`연락: ${a.contactTime}`)
   return parts.join(' / ')
@@ -282,17 +304,55 @@ export function ageOn(birth: string, today: string): number | null {
   return age < 0 ? null : age
 }
 
+// 원장에 글과 함께 남기는 가능한 때. 센터 시간표에 색으로 표시하려면 고른 칸이 필요하다.
+// 신청서의 요일과 시간대는 나중에 바뀔 수 있어, 번호가 아니라 고객이 본 이름과 시간을 담는다
+export type LedgerAvailability = {
+  cells: { day: string; slot: string; hours: string }[]
+  start_date: string | null
+  wish_date: string | null
+}
+function ledgerAvailability(cfg: AvailabilityConfig, a: AvailabilityAnswer): LedgerAvailability {
+  const picked = new Set(a.cells)
+  return {
+    cells: cfg.days.flatMap((d) => cfg.slots.filter((s) => picked.has(`${d.id}|${s.id}`)).map((s) => ({ day: d.label, slot: s.label, hours: s.hours }))),
+    start_date: a.startDate || null, wish_date: a.wishDate || null,
+  }
+}
+
+// 희망 상담일로 고를 수 있는 날: 내일부터 1년 안 (센터가 예약을 잡을 수 있는 기간과 같다)
+export const wishRange = (today: string) => ({ min: addDays(today, 1), max: addDays(today, 364) })
+
+// 쓰다 만 답을 지금 판과 오늘(한국 날짜)에 맞춘다. 새 판에서 없어진 칸과 질문의 답, 이미 지난 희망 상담일은 화면에서 지울 수 없고, 그대로 두면 제출이 막힌다
+export function fitAnswers(def: FormDefinition, answers: Answers, today: string): Answers {
+  const out = { ...answers }
+  for (const f of def.fields) {
+    const a = out[f.id] as AvailabilityAnswer | undefined
+    if (f.type !== 'availability' || !Array.isArray(a?.cells)) continue
+    const cfg = f.availability ?? DEFAULT_AVAILABILITY
+    const cells = cellsOf(cfg)
+    const next: AvailabilityAnswer = { ...a, cells: a.cells.filter((c) => cells.has(c)) }
+    if (!cfg.askStartDate) delete next.startDate
+    if (!cfg.askWishDate || (next.wishDate && next.wishDate < wishRange(today).min)) delete next.wishDate
+    if (!cfg.methods.includes(next.method ?? '')) delete next.method
+    if (!cfg.contactTimes.includes(next.contactTime ?? '')) delete next.contactTime
+    out[f.id] = next
+  }
+  return out
+}
+
 export type SplitAnswers = {
   standard: Partial<Record<Exclude<StandardField, 'medication_diagnosis'>, string>>
   sensitive: Partial<Record<'medication_diagnosis', string>>
   extra: { id: string; label: string; value: string }[]
   sensitiveExtra: { id: string; label: string; value: string }[]
   consents: { id: string; label: string; kind: ConsentKind; agreed: boolean }[]
+  // 희망 일정 칸에 연결한 가능 시간대 문항의 답
+  availability: LedgerAvailability | null
 }
 
 // 검사를 통과한 답을 상담 원장의 칸으로 나눈다. 빈 답은 넣지 않는다
 export function splitAnswers(def: FormDefinition, answers: Answers): SplitAnswers {
-  const out: SplitAnswers = { standard: {}, sensitive: {}, extra: [], sensitiveExtra: [], consents: [] }
+  const out: SplitAnswers = { standard: {}, sensitive: {}, extra: [], sensitiveExtra: [], consents: [], availability: null }
   const hidden = hiddenIds(def, answers)
   for (const f of def.fields.filter(takesAnswer)) {
     if (hidden.has(f.id)) continue
@@ -312,6 +372,7 @@ export function splitAnswers(def: FormDefinition, answers: Answers): SplitAnswer
     if (f.type === 'availability') {
       const method = (v as AvailabilityAnswer).method
       if (method) out.standard.preferred_method = method
+      if (f.mapsTo === 'preferred_schedule') out.availability = ledgerAvailability(f.availability ?? DEFAULT_AVAILABILITY, v as AvailabilityAnswer)
       // 기존 칸에 연결했어도 고른 칸을 추가 답변에 함께 남긴다
       if (f.mapsTo) out.extra.push({ id: f.id, label, value: text })
     }

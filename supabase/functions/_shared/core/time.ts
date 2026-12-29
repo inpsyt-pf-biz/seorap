@@ -21,6 +21,13 @@ export function formatKstDateTime(iso: string): string {
   return `${x.y}-${p2(x.m)}-${p2(x.d)} ${p2(x.h)}:${p2(x.mi)}`
 }
 
+// 한국 날짜 'YYYY-MM-DD' 글자를 며칠 옮긴다
+export function addDays(day: string, delta: number): string {
+  const d = new Date(`${day}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + delta)
+  return d.toISOString().slice(0, 10)
+}
+
 export function isNightKst(d: Date): boolean {
   const h = kst(d).h
   return h >= 21 || h < 8

@@ -1,6 +1,9 @@
 // 기간 달력(구매 건 기간 거르기). 날짜는 모두 한국 날짜 'YYYY-MM-DD' 글자로 다룬다(시각대 계산을 달력에 들이지 않게).
 // 첫 클릭은 시작일, 둘째 클릭은 종료일. 둘째 클릭이 시작일보다 앞이면 둘을 바꾼다.
 
+import { addDays } from '../../supabase/functions/_shared/core/time.ts'
+
+export { addDays }
 export type DateRange = { from: string; to: string }
 
 const p2 = (n: number) => String(n).padStart(2, '0')
@@ -10,12 +13,6 @@ export const ymd = (y: number, m: number, d: number) => `${y}-${p2(m)}-${p2(d)}`
 export function addMonths(y: number, m: number, delta: number): { y: number; m: number } {
   const i = y * 12 + (m - 1) + delta
   return { y: Math.floor(i / 12), m: (i % 12) + 1 }
-}
-
-export function addDays(day: string, delta: number): string {
-  const d = new Date(`${day}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + delta)
-  return d.toISOString().slice(0, 10)
 }
 
 // 한 달 달력: 일요일 시작, 주마다 7칸, 그 달이 아닌 칸은 null
