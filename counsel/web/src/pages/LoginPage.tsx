@@ -56,7 +56,7 @@ export default function LoginPage() {
             </Box>
             {failed && <Alert severity="error">{t('auth.failed')}</Alert>}
             {/* 비밀번호는 맞는데 내 정보를 읽지 못했다 */}
-            {state.status === 'error' && !busy && <Alert severity="error">{t('error.generic')}</Alert>}
+            {state.status === 'error' && !busy && !failed && <Alert severity="error">{t('error.generic')}</Alert>}
             <TextField label={t('auth.email')} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
             <TextField label={t('auth.password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             <Button type="submit" variant="contained" disabled={busy}>{t('auth.submit')}</Button>

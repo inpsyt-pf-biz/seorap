@@ -77,6 +77,8 @@ Deno.test('checkAnswers: 상담 원장 칸에 연결한 문항은 그 칸의 길
   const def: FormDefinition = { ...DEF, fields: [{ id: 'who', type: 'short', label: '성함', mapsTo: 'client_name' }, { id: 'home', type: 'short', label: '거주지', mapsTo: 'residence' }] }
   assertEquals(checkAnswers(def, { who: 'x'.repeat(50), home: 'x'.repeat(100) }), {})
   assertEquals(checkAnswers(def, { who: 'x'.repeat(51), home: 'x'.repeat(101) }), { who: 'too_long', home: 'too_long' })
+  assertEquals(checkAnswers(DEF, { ...OK_ANSWERS, c2: true, drug: 'x'.repeat(1000) }), {})
+  assertEquals(checkAnswers(DEF, { ...OK_ANSWERS, c2: true, drug: 'x'.repeat(1001) }), { drug: 'too_long' })
 })
 
 Deno.test('checkAnswers: 민감정보 동의 없이 민감정보 문항에 답하면 consent_needed', () => {

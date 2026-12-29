@@ -265,6 +265,11 @@ Deno.test({
         const d = (await detail(one, s.id)).data
         assertEquals([d.counsel_field, d.together], ['소통, 경제적 문제', '연애 2년'])
         assert(!JSON.stringify(d).includes('비밀채널'))
+        // 확정했다가 다른 센터로 다시 보낸 건도 검사는 열린 채다
+        await hqUpdate(s.id, 'unable', null, '일정 없음')
+        await assign(manager, [s.id], B)
+        const moved = (await detail(two, s.id)).data
+        assertEquals([moved.tests_pending, moved.tests_locked, 'together' in moved], [true, false, false])
       })
 
       await t.step('다른 센터로 넘기면 이전 센터에서 바로 사라지고, 새 센터에는 이전 센터의 이름·남긴 말·사유가 없다', async () => {

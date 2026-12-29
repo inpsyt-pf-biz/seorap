@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Stack, useMediaQuery, useTheme } from '@mui/material'
+import { Button, Portal, Stack, useMediaQuery, useTheme } from '@mui/material'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import PhoneIcon from '@mui/icons-material/PhoneOutlined'
 import Toast from '@seorap-web/components/Toast.tsx'
@@ -43,7 +43,8 @@ function Phone({ phone, variant, sx }: { phone: string; variant: 'outlined' | 't
       {narrow
         ? <Button variant={variant} startIcon={<PhoneIcon />} href={`tel:${phone.replace(/[^0-9+]/g, '')}`} aria-label={t('centerApp.phoneCall', { phone })} sx={{ whiteSpace: 'nowrap', ...sx }}>{phone}</Button>
         : <Button variant={variant} startIcon={<ContentCopyIcon />} onClick={() => void copy()} aria-label={t('centerApp.phoneCopy', { phone })} sx={{ whiteSpace: 'nowrap', ...sx }}>{phone}</Button>}
-      {toast && <Toast key={toast.key} message={toast.message} open onClose={() => setToast(null)} />}
+      {/* 붙어 따라오는 칸 안에서 눌러도 안내가 시간표에 가려지지 않게 맨 바깥에 그린다 */}
+      {toast && <Portal><Toast key={toast.key} message={toast.message} open onClose={() => setToast(null)} /></Portal>}
     </>
   )
 }

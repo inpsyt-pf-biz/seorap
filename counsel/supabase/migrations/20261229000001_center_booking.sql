@@ -287,9 +287,12 @@ begin
   select x.extra into v_extra from counsel.application_answers x where x.purchase_id = s.purchase_id;
   select count(*) filter (where x.exam_status <> 'completed') > 0 into v_left
   from counsel.purchase_tests x where x.purchase_id = s.purchase_id and x.exam_status <> 'deleted' having count(*) > 0;
-  -- 서랍에서 신청한 구매 건은 확정(또는 완료)된 회차가 하나라도 있어야 검사가 열린다(서랍 core/counselBooking.ts). 이미 다 마쳤으면 열 것이 없다
+  -- 서랍에서 신청한 구매 건은 회차가 한 번이라도 확정돼야 검사가 열리고, 열린 검사는 다시 잠기지 않는다(서랍 api/lib/counsel.ts). 이미 다 마쳤으면 열 것이 없다
   v_locked := v_extra is not null and v_left is not false
-    and not exists (select 1 from counsel.sessions x where x.purchase_id = s.purchase_id and x.status in ('confirmed', 'completed'));
+    and not exists (
+      select 1 from counsel.session_events e join counsel.sessions x on x.id = e.session_id
+      where x.purchase_id = s.purchase_id and e.to_status in ('confirmed', 'completed')
+    );
   v := v || jsonb_build_object(
     'client_phone', a.client_phone, 'client_birth', a.client_birth, 'guardian_name', a.guardian_name, 'guardian_phone', a.guardian_phone,
     'submitted_at', coalesce(a.submitted_at, p.created_at), 'product_name', coalesce(p.product_name, a.test_name),

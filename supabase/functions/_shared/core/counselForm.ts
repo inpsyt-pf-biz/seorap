@@ -70,7 +70,9 @@ export type Answers = Record<string, unknown>
 
 export const LIMITS = { short: 200, long: 2000 }
 // 상담 원장의 칸이 문항보다 짧은 것. 넘으면 원장이 신청을 통째로 거부하고 그 내용을 DB 로그에 남기므로 여기서 먼저 알린다
-const LEDGER_MAX: Partial<Record<StandardField, number>> = { client_name: 50, client_birth: 30, residence: 100, preferred_method: 50 }
+const LEDGER_MAX: Partial<Record<StandardField, number>> = {
+  client_name: 50, client_birth: 30, residence: 100, preferred_method: 50, preferred_schedule: 500, counseling_experience: 500, medication_diagnosis: 1000,
+}
 const INPUT_TYPES: FieldType[] = ['consent', 'short', 'long', 'single', 'multi', 'date', 'availability']
 export const takesAnswer = (f: FormField) => INPUT_TYPES.includes(f.type)
 
