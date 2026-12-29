@@ -67,12 +67,12 @@ async function intake(productOrderId: string, productId = '6600000099') {
   return r.data
 }
 async function session(purchaseId: string) {
-  const [s] = await sql<{ id: string; status: string; version: number; center_id: string | null; scheduled_at: Date | null }[]>`
-    select id, status, version, center_id, scheduled_at from counsel.sessions where purchase_id = ${purchaseId} order by seq limit 1`
+  const [s] = await sql<{ id: string; status: string; version: number; center_id: string | null; scheduled_at: Date | null; duration_min: number | null }[]>`
+    select id, status, version, center_id, scheduled_at, duration_min from counsel.sessions where purchase_id = ${purchaseId} order by seq limit 1`
   return s
 }
-const update = (who: typeof admin, s: { id: string; version: number }, action: string, at: string | null = null, reason = '') =>
-  who.rpc('rpc_update_session', { p_session_id: s.id, p_version: s.version, p_action: action, p_scheduled_at: at, p_method: at ? 'online' : null, p_reason: reason })
+const update = (who: typeof admin, s: { id: string; version: number }, action: string, at: string | null = null, reason = '', over = {}) =>
+  who.rpc('rpc_update_session', { p_session_id: s.id, p_version: s.version, p_action: action, p_scheduled_at: at, p_duration_min: at ? 90 : null, p_method: at ? 'online' : null, p_reason: reason, ...over })
 
 Deno.test({
   name: 'counsel MVP-2',
@@ -98,22 +98,27 @@ Deno.test({
       assertEquals((await update(manager, s, 'confirm')).error?.message, 'COUNSEL:INVALID_INPUT')
       assertEquals((await update(manager, s, 'complete')).error?.message, 'COUNSEL:INVALID_TRANSITION')
       assertEquals((await update(manager, s, 'fly')).error?.message, 'COUNSEL:INVALID_INPUT')
+      // 길이는 30분 단위로 8시간까지이고, 자정을 넘기지 않는다
+      for (const [at, min] of [['10:00', null], ['10:00', 0], ['10:00', 45], ['10:00', 510], ['23:00', 90]] as const) {
+        assertEquals((await update(manager, s, 'confirm', `2026-10-20T${at}:00+09:00`, '', { p_duration_min: min })).error?.message, 'COUNSEL:INVALID_INPUT', `${at} ${min}`)
+      }
       const ok = await update(manager, s, 'confirm', '2026-10-20T10:00:00+09:00', '센터 통화')
       assertEquals(ok.data, s.version + 1)
       assertEquals((await update(manager, s, 'reschedule', '2026-10-21T10:00:00+09:00', '보호자 요청')).error?.message, 'COUNSEL:VERSION_CONFLICT')
       s = await session(pid)
       assertEquals(s.status, 'confirmed')
       assertEquals((await update(manager, s, 'reschedule', '2026-10-21T10:00:00+09:00')).error?.message, 'COUNSEL:INVALID_INPUT')
-      assertEquals((await update(manager, s, 'reschedule', '2026-10-21T10:00:00+09:00', '보호자 요청')).error, null)
+      assertEquals((await update(manager, s, 'reschedule', '2026-10-21T22:00:00+09:00', '보호자 요청', { p_duration_min: 120 })).error, null)
       s = await session(pid)
       assertEquals((await update(manager, s, 'complete')).error, null)
       s = await session(pid)
       assertEquals(s.status, 'completed')
-      assertEquals(s.scheduled_at?.toISOString(), '2026-10-21T01:00:00.000Z')
+      assertEquals([s.scheduled_at?.toISOString(), s.duration_min], ['2026-10-21T13:00:00.000Z', 120])
       assertEquals((await update(manager, s, 'cancel', null, '늦은 취소')).error?.message, 'COUNSEL:INVALID_TRANSITION')
-      const events = await sql`select kind, from_status, to_status, from_scheduled_at, to_scheduled_at, note from counsel.session_events where session_id = ${s.id} order by id`
+      const events = await sql`select kind, from_status, to_status, from_scheduled_at, to_scheduled_at, from_duration_min, to_duration_min, note from counsel.session_events where session_id = ${s.id} order by id`
       assertEquals(events.map((e) => e.kind), ['created', 'assigned', 'status_changed', 'rescheduled', 'status_changed'])
-      assertEquals([events[3].from_scheduled_at?.toISOString(), events[3].to_scheduled_at?.toISOString(), events[3].note], ['2026-10-20T01:00:00.000Z', '2026-10-21T01:00:00.000Z', '보호자 요청'])
+      assertEquals([events[3].from_scheduled_at?.toISOString(), events[3].to_scheduled_at?.toISOString(), events[3].note], ['2026-10-20T01:00:00.000Z', '2026-10-21T13:00:00.000Z', '보호자 요청'])
+      assertEquals(events.map((e) => [e.from_duration_min, e.to_duration_min]), [[null, null], [null, null], [null, 90], [90, 120], [120, 120]])
       assertEquals((await admin.from('center_stats').select('completed_count').eq('center_id', centers[0].id).single()).data!.completed_count >= 1, true)
     })
 
@@ -131,7 +136,7 @@ Deno.test({
       assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[0].id, p_note: '' })).data, { assigned: 0, skipped: 1, blocked: [] })
       assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[1].id, p_note: '' })).data, { assigned: 1, skipped: 0, blocked: [] })
       s = await session(p)
-      assertEquals([s.status, s.center_id, s.scheduled_at], ['requested', centers[1].id, null])
+      assertEquals([s.status, s.center_id, s.scheduled_at, s.duration_min], ['requested', centers[1].id, null, null])
       // 미배정 회차도 사유를 적어 취소할 수 있다
       const q = (await manager.rpc('rpc_create_purchase', purchase())).data as string
       assertEquals((await update(manager, await session(q), 'cancel', null, '중복 등록')).error, null)

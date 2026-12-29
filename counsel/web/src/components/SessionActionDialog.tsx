@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography } from '@mui/material'
 import { formatKstDateTime } from '@seorap-core/time.ts'
+import { DEFAULT_DURATION, DURATIONS, durationText, sessionWhen } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import {
@@ -24,6 +25,7 @@ export default function SessionActionDialog({ session, action, onClose, onDone }
   const needsSchedule = NEEDS_SCHEDULE.includes(action)
   const needsReason = NEEDS_REASON.includes(action)
   const [scheduledAt, setScheduledAt] = useState(action === 'reschedule' ? toLocal(session.scheduled_at) : '')
+  const [duration, setDuration] = useState((action === 'reschedule' && session.duration_min) || DEFAULT_DURATION)
   const [method, setMethod] = useState<SessionMethod | ''>(session.method === 'offline' || session.method === 'online' ? session.method : '')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<SessionActionErrors>({})
@@ -31,19 +33,22 @@ export default function SessionActionDialog({ session, action, onClose, onDone }
   const [busy, setBusy] = useState(false)
 
   const submit = async () => {
-    const found = validateSessionAction({ action, scheduledAt, method, reason })
+    const found = validateSessionAction({ action, scheduledAt, duration, method, reason })
     setErrors(found)
     setError(null)
     if (Object.keys(found).length > 0) return
     setBusy(true)
     try {
-      await updateSession(session.id, session.version, action, needsSchedule ? kstLocalToIso(scheduledAt) : null, needsSchedule ? method || null : null, reason)
+      await updateSession(session.id, session.version, action, needsSchedule ? kstLocalToIso(scheduledAt) : null, needsSchedule ? duration : null, needsSchedule ? method || null : null, reason)
       await onDone(t('session.done', { action: actionLabel(action) }))
     } catch (e) {
       setError(toCounselError(e))
       setBusy(false)
     }
   }
+
+  // 일시와 길이는 고치는 대로 견줘, 저장을 누르기 전에 끝나는 시각이나 잘못된 곳을 보인다
+  const now = validateSessionAction({ action, scheduledAt, duration, method, reason })
 
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs">
@@ -55,7 +60,11 @@ export default function SessionActionDialog({ session, action, onClose, onDone }
           {needsSchedule && (
             <>
               <TextField type="datetime-local" label={t('session.field.scheduledAt')} value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)}
-                error={!!errors.scheduledAt} helperText={errors.scheduledAt ? t(errors.scheduledAt) : undefined} slotProps={{ inputLabel: { shrink: true } }} />
+                error={!!errors.scheduledAt} helperText={errors.scheduledAt ? t(errors.scheduledAt) : undefined} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: '2099-12-31T23:59' } }} />
+              <TextField select label={t('session.field.duration')} value={duration} onChange={(e) => setDuration(Number(e.target.value))}
+                error={!!now.duration} helperText={now.duration ? t(now.duration) : now.scheduledAt ? undefined : sessionWhen(kstLocalToIso(scheduledAt), duration)}>
+                {DURATIONS.map((x) => <MenuItem key={x} value={x}>{durationText(x)}</MenuItem>)}
+              </TextField>
               <TextField select label={t('session.dialog.method')} value={method} onChange={(e) => setMethod(e.target.value as SessionMethod | '')}>
                 <MenuItem value="">{t('session.dialog.methodNone')}</MenuItem>
                 {SESSION_METHODS.map((m) => <MenuItem key={m} value={m}>{methodLabel(m)}</MenuItem>)}

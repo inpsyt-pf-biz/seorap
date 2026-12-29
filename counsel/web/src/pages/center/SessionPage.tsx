@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Alert, Button, Stack } from '@mui/material'
 import Toast from '@seorap-web/components/Toast.tsx'
-import { bookingWhen } from '@counsel-core/booking.ts'
+import { sessionWhen } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { Loading } from '../../components/PageState'
@@ -60,7 +60,7 @@ function SessionLoader({ id }: { id: string }) {
         <Stack spacing={2}>
           <PageHead name={detail.client_name} status={detail.status} seq={detail.seq} seqCount={detail.seq_count} />
           <Alert severity="info">{t('visit.cancelled')}</Alert>
-          {detail.scheduled_at && <Sub>{t('booking.slot')} {bookingWhen(detail.scheduled_at)}</Sub>}
+          {detail.scheduled_at && <Sub>{t('booking.slot')} {sessionWhen(detail.scheduled_at, detail.duration_min)}</Sub>}
         </Stack>
       )}
       {saved && detail.status !== 'requested' && <Toast message={t('booking.done')} open onClose={() => setSaved(false)} />}

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import type { CenterHome } from '../../lib/api'
 
@@ -14,4 +14,16 @@ export function useReadOnReturn(read: () => Promise<void>) {
     document.addEventListener('visibilitychange', onVisible)
     return () => { clearTimeout(first); document.removeEventListener('visibilitychange', onVisible) }
   }, [read])
+}
+
+// 칸의 실제 높이. 글이 두 줄이 되거나 창 너비가 바뀌면 다시 잰다
+export function useHeight() {
+  const [height, setHeight] = useState(0)
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => setHeight(Math.round(el.getBoundingClientRect().height)))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  return [ref, height] as const
 }

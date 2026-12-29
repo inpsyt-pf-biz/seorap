@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import { bookingWarnings, bookingWhen, changeUntil, testDue, type Booked, type FreeTime } from '@counsel-core/booking.ts'
+import { bookingWarnings, changeUntil, sessionWhen, testDue, type Booked, type FreeTime } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { methodLabel, type SessionMethod } from '@counsel-core/sessions.ts'
@@ -13,6 +13,7 @@ type Props = {
   session: CenterRequestDetail
   center: CenterInfo
   scheduledAt: string
+  duration: number
   method: SessionMethod
   booked: Booked[]
   free: FreeTime | null
@@ -36,7 +37,7 @@ const Point = ({ children }: { children: ReactNode }) => (
 
 // 확정하기 전에 한 번 더 보는 창. 통화 중에 고객에게 말할 내용과 확정하면 생기는 일을 보여 준다.
 // 이미 지난 기한은 말하지 않는다.
-export default function ConfirmBookingDialog({ session, center, scheduledAt, method, booked, free, onCheck, onClose, onDone, onReload }: Props) {
+export default function ConfirmBookingDialog({ session, center, scheduledAt, duration, method, booked, free, onCheck, onClose, onDone, onReload }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<CounselError | null>(null)
   const [checking, setChecking] = useState(true)
@@ -52,7 +53,7 @@ export default function ConfirmBookingDialog({ session, center, scheduledAt, met
   const now = new Date()
   const due = testDue(scheduledAt, now)
   const change = changeUntil(scheduledAt, now)
-  const warnings = bookingWarnings({ at: scheduledAt, free, booked, testsPending: session.tests_pending }, now)
+  const warnings = bookingWarnings({ at: scheduledAt, duration, free, booked, testsPending: session.tests_pending }, now)
   const say = [
     session.tests_pending && (due ? t('booking.sayTest', { date: due }) : t('booking.sayTestSoon')),
     change && t('booking.sayChange', { date: change }),
@@ -64,7 +65,7 @@ export default function ConfirmBookingDialog({ session, center, scheduledAt, met
     setBusy(true)
     setError(null)
     try {
-      await confirmCenterSession(session.id, session.version, scheduledAt, method)
+      await confirmCenterSession(session.id, session.version, scheduledAt, duration, method)
     } catch (e) {
       setError(toCounselError(e))
       setBusy(false)
@@ -79,7 +80,7 @@ export default function ConfirmBookingDialog({ session, center, scheduledAt, met
       <DialogContent>
         <Stack spacing={2}>
           {error && <Alert severity="error" action={stale ? <Button size="small" color="inherit" onClick={onReload}>{t('booking.reload')}</Button> : undefined}>{stale ? t('booking.stale') : errorText(error)}</Alert>}
-          <Slot small state="pick" main={`${bookingWhen(scheduledAt)}, ${methodLabel(method)}`} />
+          <Slot small state="pick" main={`${sessionWhen(scheduledAt, duration)}, ${methodLabel(method)}`} />
           {warnings.length > 0 && (
             <Box id={warnId} sx={{ bgcolor: tokens.tone.caution.bg, color: tokens.tone.caution.fg, borderRadius: tokens.radius.card, px: 2, py: 1.5 }}>
               {warnings.map((x) => <Typography key={x} variant="body2" sx={{ fontWeight: 600 }}>{x}</Typography>)}

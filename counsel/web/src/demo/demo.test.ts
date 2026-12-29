@@ -125,15 +125,16 @@ describe('쓰기: SQL 함수와 같은 규칙', () => {
   })
 
   it('예약 확정 → 변경 → 상담 완료. 일시·사유가 없거나 상태가 맞지 않으면 거부', async () => {
-    await expect(api.updateSession('s1', 1, 'confirm', null, 'offline', '')).rejects.toMatchObject({ code: 'INVALID_INPUT' })
-    const v2 = await api.updateSession('s1', 1, 'confirm', '2026-10-20T05:00:00.000Z', 'offline', '')
-    await expect(api.updateSession('s1', 1, 'complete', null, null, '')).rejects.toMatchObject({ code: 'VERSION_CONFLICT' })
-    await expect(api.updateSession('s1', v2, 'reschedule', '2026-10-21T05:00:00.000Z', null, ' ')).rejects.toMatchObject({ code: 'INVALID_INPUT' })
-    const v3 = await api.updateSession('s1', v2, 'reschedule', '2026-10-21T05:00:00.000Z', null, '보호자 사정')
-    await expect(api.updateSession('s1', v3, 'confirm', '2026-10-22T05:00:00.000Z', null, '')).rejects.toMatchObject({ code: 'INVALID_TRANSITION' })
-    await api.updateSession('s1', v3, 'complete', null, null, '')
+    await expect(api.updateSession('s1', 1, 'confirm', null, 90, 'offline', '')).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+    for (const min of [null, 45, 510, 660]) await expect(api.updateSession('s1', 1, 'confirm', '2026-10-20T05:00:00.000Z', min, 'offline', '')).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+    const v2 = await api.updateSession('s1', 1, 'confirm', '2026-10-20T05:00:00.000Z', 90, 'offline', '')
+    await expect(api.updateSession('s1', 1, 'complete', null, null, null, '')).rejects.toMatchObject({ code: 'VERSION_CONFLICT' })
+    await expect(api.updateSession('s1', v2, 'reschedule', '2026-10-21T05:00:00.000Z', 90, null, ' ')).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+    const v3 = await api.updateSession('s1', v2, 'reschedule', '2026-10-21T05:00:00.000Z', 90, null, '보호자 사정')
+    await expect(api.updateSession('s1', v3, 'confirm', '2026-10-22T05:00:00.000Z', 90, null, '')).rejects.toMatchObject({ code: 'INVALID_TRANSITION' })
+    await api.updateSession('s1', v3, 'complete', null, null, null, '')
     const s1 = db.tables.sessions.find((s) => s.id === 's1')!
-    expect(s1).toMatchObject({ status: 'completed', method: 'offline', scheduled_at: '2026-10-21T05:00:00.000Z' })
+    expect(s1).toMatchObject({ status: 'completed', method: 'offline', scheduled_at: '2026-10-21T05:00:00.000Z', duration_min: 90 })
     const log = db.tables.session_events.filter((e) => e.id !== 1).map((e) => [e.kind, e.to_status, e.from_scheduled_at, e.to_scheduled_at, e.note])
     expect(log).toEqual([
       ['status_changed', 'confirmed', null, '2026-10-20T05:00:00.000Z', null],

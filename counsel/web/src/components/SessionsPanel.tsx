@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Box, Button, Paper, Stack, Typography } from '@mui/material'
 import { formatKstDateTime } from '@seorap-core/time.ts'
+import { sessionWhen } from '@counsel-core/booking.ts'
 import type { Center } from '@counsel-core/centers.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { ASSIGNABLE_STATUSES, requestBlockText, type RequestBlock } from '@counsel-core/purchases.ts'
@@ -54,7 +55,7 @@ export default function SessionsPanel({ sessions, centers, canManage, canAssign,
             </Stack>
             {assignable && block && <Typography variant="body2" sx={{ mb: 1, color: tokens.tone.caution.fg }}>{requestBlockText(block)}</Typography>}
             <Row label="session.field.center" value={centerName(s.center_id)} />
-            <Row label="session.field.scheduledAt" value={s.scheduled_at ? formatKstDateTime(s.scheduled_at) : null} />
+            <Row label="session.field.scheduledAt" value={s.scheduled_at ? sessionWhen(s.scheduled_at, s.duration_min) : null} />
             <Row label="session.field.method" value={methodLabel(s.method)} />
             <Row label="session.field.assignedAt" value={s.assigned_at ? formatKstDateTime(s.assigned_at) : null} />
           </Paper>

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Box, Button, ButtonBase, Paper, Stack, Typography } from '@mui/material'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import { bookingWhen, contactBy, dayText, isoDayText, kstToday, preferredMethodText, splitSchedule } from '@counsel-core/booking.ts'
+import { contactBy, dayText, isoDayText, kstToday, preferredMethodText, sessionWhen, splitSchedule } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { methodLabel } from '@counsel-core/sessions.ts'
 import { formatKstDate } from '@seorap-core/time.ts'
@@ -57,7 +57,7 @@ function UpcomingRow({ s }: { s: Upcoming }) {
       <ButtonBase component={Link} to={`/center/sessions/${s.id}`} sx={{ width: '100%', px: 2.25, py: 1.5, gap: 2, justifyContent: 'flex-start', textAlign: 'left', '&:hover': { bgcolor: tokens.surface[50] } }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography component="div" sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-            <Box component="span" sx={cancelled ? { color: 'text.secondary', textDecoration: 'line-through' } : undefined}>{s.scheduled_at ? bookingWhen(s.scheduled_at) : t('center.empty')}</Box>
+            <Box component="span" sx={cancelled ? { color: 'text.secondary', textDecoration: 'line-through' } : undefined}>{s.scheduled_at ? sessionWhen(s.scheduled_at, s.duration_min) : t('center.empty')}</Box>
             {cancelled && <Tag tone={tokens.tone.warm}>{t('todo.cancelled')}</Tag>}
           </Typography>
           <Sub>{[[s.client_name, methodLabel(s.method)].filter(Boolean).join(', '), tests].filter(Boolean).join(' · ')}</Sub>

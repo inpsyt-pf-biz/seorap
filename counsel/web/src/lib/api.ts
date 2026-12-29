@@ -66,6 +66,7 @@ export type SessionDetail = {
   status: SessionStatus
   center_id: string | null
   scheduled_at: string | null
+  duration_min: number | null
   method: string | null
   assigned_at: string | null
   version: number
@@ -87,7 +88,7 @@ export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDet
     run<PurchaseDetail['settlement']>(supabase.from('naver_settlements')
       .select('expected_settlement_amount, payment_commission, channel_commission, sale_commission, shopping_interlock_commission').eq('purchase_id', purchaseId).maybeSingle()),
     run<SessionDetail[]>(supabase.from('sessions')
-      .select('id, seq, status, center_id, scheduled_at, method, assigned_at, version').eq('purchase_id', purchaseId).order('seq')),
+      .select('id, seq, status, center_id, scheduled_at, duration_min, method, assigned_at, version').eq('purchase_id', purchaseId).order('seq')),
     run<PurchaseNote[]>(supabase.from('purchase_notes').select('id, body, author, created_at').eq('purchase_id', purchaseId).order('created_at', { ascending: false })),
     run<PurchaseTest[]>(supabase.from('purchase_tests').select(PURCHASE_TEST_COLUMNS).eq('purchase_id', purchaseId).order('unit_no').order('created_at')),
     run<{ template_id: string; template_version: number; extra: AnswerItem[]; form_templates: { name: string } } | null>(
@@ -147,10 +148,10 @@ export async function setFormLink(l: Omit<FormLink, 'flow'>): Promise<void> {
 }
 
 export function updateSession(
-  sessionId: string, version: number, action: SessionAction, scheduledAt: string | null, method: string | null, reason: string,
+  sessionId: string, version: number, action: SessionAction, scheduledAt: string | null, duration: number | null, method: string | null, reason: string,
 ): Promise<number> {
   return run<number>(supabase.rpc('rpc_update_session', {
-    p_session_id: sessionId, p_version: version, p_action: action, p_scheduled_at: scheduledAt, p_method: method, p_reason: reason,
+    p_session_id: sessionId, p_version: version, p_action: action, p_scheduled_at: scheduledAt, p_duration_min: duration, p_method: method, p_reason: reason,
   }))
 }
 
@@ -193,6 +194,7 @@ export type CenterSession = {
   seq: number
   status: SessionStatus
   scheduled_at: string | null
+  duration_min: number | null
   assigned_at: string | null
   purchase_id: string
   purchases: {
@@ -204,7 +206,7 @@ export type CenterSession = {
 
 export function listCenterSessions(centerId: string): Promise<CenterSession[]> {
   return run<CenterSession[]>(supabase.from('sessions')
-    .select('id, seq, status, scheduled_at, assigned_at, purchase_id, purchases(purchase_type, applications(client_name, guardian_name), naver_orderers(name_masked))')
+    .select('id, seq, status, scheduled_at, duration_min, assigned_at, purchase_id, purchases(purchase_type, applications(client_name, guardian_name), naver_orderers(name_masked))')
     .eq('center_id', centerId).order('assigned_at', { ascending: false }))
 }
 
@@ -296,7 +298,7 @@ export function updateCenter(id: string, version: number, v: CenterInput): Promi
 // 센터 공용 계정 (12-29). 센터는 표를 읽지 못하고, 정해진 칸만 돌려주는 아래 함수로만 본다.
 // 상태에 따라 오는 칸이 다르다: 예약 요청에는 전화할 정보, 확정 뒤에는 신청 이유와 검사, 취소에는 이름과 일시만
 export type CenterInfo = { name: string; phone: string | null; address: string | null; operating_hours: string | null }
-type CenterItemBase = { id: string; seq: number; seq_count: number; client_name: string | null; scheduled_at: string | null; method: string | null }
+type CenterItemBase = { id: string; seq: number; seq_count: number; client_name: string | null; scheduled_at: string | null; duration_min: number | null; method: string | null }
 export type CenterContact = { client_phone: string | null; guardian_name: string | null; guardian_phone: string | null }
 type CenterRequest = CenterContact & {
   submitted_at: string; product_name: string | null; preferred_schedule: string | null; preferred_method: string | null; note: string | null
@@ -307,7 +309,7 @@ export type CenterBooked = CenterItemBase & { status: 'confirmed' | 'completed';
 export type CenterItem = CenterRequested | CenterBooked | (CenterItemBase & { status: 'cancelled' })
 export type CenterHome = { center: CenterInfo; hq_phone: string | null; sessions: CenterItem[] }
 
-export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; by_center: boolean }
+export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; to_duration_min: number | null; by_center: boolean }
 type CenterVisitBase = CenterItemBase & CenterRequest & { version: number; client_birth: string | null; tests_pending: boolean; tests_locked: boolean; events: CenterEvent[] }
 export type CenterRequestDetail = CenterVisitBase & { status: 'requested'; first_contact: boolean; availability: LedgerAvailability | null }
 export type CenterBookedDetail = CenterVisitBase & {
@@ -325,9 +327,9 @@ export function getCenterSession(id: string): Promise<CenterDetail> {
   return run<CenterDetail>(supabase.rpc('rpc_center_session', { p_session_id: id }))
 }
 
-export function confirmCenterSession(id: string, version: number, scheduledAt: string, method: SessionMethod): Promise<number> {
+export function confirmCenterSession(id: string, version: number, scheduledAt: string, duration: number, method: SessionMethod): Promise<number> {
   return run<number>(supabase.rpc('rpc_center_update_session', {
-    p_session_id: id, p_version: version, p_action: 'confirm', p_scheduled_at: scheduledAt, p_method: method,
+    p_session_id: id, p_version: version, p_action: 'confirm', p_scheduled_at: scheduledAt, p_duration_min: duration, p_method: method,
   }))
 }
 

@@ -9,10 +9,16 @@ import { parseSlot } from './forms.ts'
 import { EXAM_DUE_DAYS } from './purchases.ts'
 import type { SessionMethod } from './sessions.ts'
 
-// 상담 한 번의 길이(분). 시간표에서 이미 잡힌 상담이 차지하는 칸을 그릴 때 쓴다
-export const SESSION_MINUTES = 60
-// 고르는 단위(분). DB 함수 rpc_center_update_session 도 정각과 30분만 받는다
+// 고르는 단위(분). 시작은 정각과 30분만(DB 함수 rpc_center_update_session), 길이는 30분 단위로 8시간까지(_change_session)
 export const SLOT_MINUTES = 30
+export const MAX_DURATION = 480
+// 처음 칠해지는 길이와, 한 번에 누를 수 있게 단추로 두는 길이. 더 길면 시간표에서 끌어 고른다
+export const DEFAULT_DURATION = 60
+export const QUICK_DURATIONS = [30, 60, 90, 120]
+export const DURATIONS = Array.from({ length: MAX_DURATION / SLOT_MINUTES }, (_, i) => (i + 1) * SLOT_MINUTES)
+const DAY_END = 24 * 60
+// 그 시각에 시작해 고를 수 있는 가장 긴 길이. 자정은 넘기지 않는다
+export const maxDuration = (minutes: number) => Math.min(MAX_DURATION, DAY_END - minutes)
 // 시간표에 그리는 시각. 운영 시간은 글로만 적혀 있어 어느 센터든 고를 수 있게 넓게 잡는다(마지막 칸은 오후 9시 30분)
 export const GRID_HOURS = Array.from({ length: 13 }, (_, i) => i + 9)
 // 1년 뒤까지만 잡을 수 있다(DB 함수와 같다)
@@ -67,6 +73,21 @@ export function weekText(monday: string): string {
   return m1 === m2 ? `${m1}월 ${d1}일~${d2}일` : `${m1}월 ${d1}일~${m2}월 ${d2}일`
 }
 export { bookingWhen }
+
+// 30 → '30분', 90 → '1시간 30분'
+export const durationText = (min: number) => [min >= 60 && `${Math.floor(min / 60)}시간`, min % 60 && `${min % 60}분`].filter(Boolean).join(' ')
+// '오후 7시~9시', 낮 12시를 넘기면 '오전 11시~오후 1시'
+export function rangeText(minutes: number, duration: number): string {
+  const end = minutes + duration
+  const to = end === DAY_END ? '자정' : minutesText(end)
+  return `${minutesText(minutes)}~${(minutes < DAY_END / 2) === (end < DAY_END / 2) ? to.replace(/^오[전후] /, '') : to}`
+}
+// '1월 6일(수) 오후 7시~9시 (2시간)'. 길이를 남기지 않던 때의 기록은 시작 시각만. 반년 넘게 떨어진 날은 어느 해인지도 적는다
+export function sessionWhen(iso: string, duration: number | null, now = new Date()): string {
+  const { day, minutes } = slotOf(iso)
+  const year = Math.abs(Date.parse(iso) - now.getTime()) > 183 * 86_400_000 ? `${day.slice(0, 4)}년 ` : ''
+  return year + (duration ? `${dayText(day)} ${rangeText(minutes, duration)} (${durationText(duration)})` : bookingWhen(iso))
+}
 
 // 신청서에 적힌 상담 방식에서 처음 고를 값을 정한다. 둘 다 되거나 알 수 없으면 비워 두고 센터가 고른다
 export function methodFromPreference(text: string | null): SessionMethod | '' {
@@ -148,27 +169,43 @@ export function freeTime(a: LedgerAvailability | null): FreeTime | null {
 export const isFree = (f: FreeTime, day: string, minutes: number): boolean =>
   (!f.since || day >= f.since) && f.spans.some((x) => x.weekday === weekday(day) && x.from <= minutes && minutes + SLOT_MINUTES <= x.to)
 
-// 고른 시간이 고객의 답과 맞는지 한 줄로. 가능한 때를 모르면 null
-export function fitText(f: FreeTime | null, wish: string | null, day: string, minutes: number): string | null {
-  if (!f) return null
-  const free = isFree(f, day, minutes)
-  return t(day === wish ? (free ? 'booking.fitWish' : 'booking.fitWishOnly') : free ? 'booking.fitFree' : 'booking.fitOff')
+// 가능하다고 한 때가 이어서 몇 시까지인지. '오후 12~18시'와 '저녁 18~21시'를 함께 골랐으면 21시까지로 본다
+export function freeUntil(f: FreeTime, day: string, minutes: number): number {
+  const spans = f.spans.filter((x) => x.weekday === weekday(day))
+  let end = minutes
+  for (let next = end; ; end = next) {
+    next = Math.max(end, ...spans.filter((x) => x.from <= end && end < x.to).map((x) => x.to))
+    if (next === end) return end
+  }
 }
 
-export type Booked = { id: string; name: string; scheduledAt: string }
+// 고른 시간이 고객의 답과 맞는지 한 줄로. 가능한 때를 모르면 null
+export function fitText(f: FreeTime | null, wish: string | null, day: string, minutes: number, duration: number): string | null {
+  if (!f) return null
+  const free = isFree(f, day, minutes)
+  const long = free && minutes + duration > freeUntil(f, day, minutes)
+  return day === wish
+    ? t(long ? 'booking.fitWishLong' : free ? 'booking.fitWish' : 'booking.fitWishOnly')
+    : t(long ? 'booking.fitLong' : free ? 'booking.fitFree' : 'booking.fitOff')
+}
 
-// 확정하기 전에 한 번 더 물어볼 것: 겹치는 상담, 모자란 검사 기간, 고객의 답과 다른 시간. 알리기만 하고 막지 않는다
-export function bookingWarnings(x: { at: string; free: FreeTime | null; booked: Booked[]; testsPending: boolean }, now: Date): string[] {
+export type Booked = { id: string; name: string; scheduledAt: string; duration: number }
+
+// 확정하기 전에 한 번 더 물어볼 것: 겹치는 상담, 모자란 검사 기간, 고객의 답과 다르거나 그보다 늦게 끝나는 시간. 알리기만 하고 막지 않는다
+export function bookingWarnings(x: { at: string; duration: number; free: FreeTime | null; booked: Booked[]; testsPending: boolean }, now: Date): string[] {
   const { day, minutes } = slotOf(x.at)
-  const clash = x.booked.filter((b) => Math.abs(Date.parse(b.scheduledAt) - Date.parse(x.at)) < SESSION_MINUTES * 60_000)
+  const from = Date.parse(x.at)
+  const clash = x.booked.filter((b) => Date.parse(b.scheduledAt) < from + x.duration * 60_000 && from < Date.parse(b.scheduledAt) + b.duration * 60_000)
     .map((b) => {
       const s = slotOf(b.scheduledAt)
-      return s.minutes === minutes ? t('booking.warnBusy', { name: b.name }) : t('booking.warnNear', { time: minutesText(s.minutes), name: b.name })
+      return s.minutes === minutes ? t('booking.warnBusy', { name: b.name }) : t('booking.warnNear', { time: rangeText(s.minutes, b.duration), name: b.name })
     })
+  const until = x.free && isFree(x.free, day, minutes) ? freeUntil(x.free, day, minutes) : null
   return [
     ...clash,
     ...(x.testsPending && !testDue(x.at, now) ? [t('booking.warnTests', { n: EXAM_DUE_DAYS })] : []),
-    ...(x.free && !isFree(x.free, day, minutes) ? [t(clash.length ? 'booking.warnOffToo' : 'booking.warnOff')] : []),
+    ...(x.free && until === null ? [t(clash.length ? 'booking.warnOffToo' : 'booking.warnOff')] : []),
+    ...(until !== null && minutes + x.duration > until ? [t('booking.warnLong', { time: minutesText(until) })] : []),
   ]
 }
 
@@ -189,18 +226,19 @@ export function changeUntil(iso: string, now: Date): string | null {
   return Date.parse(at) <= now.getTime() ? null : bookingWhen(at)
 }
 
-// 시간표에 그릴 이미 잡힌 상담. 같은 시간에 둘 이상이면 칸을 나눠 나란히 놓는다(lane 번째, 모두 lanes 칸)
-export type BusyBlock = { id: string; name: string; day: string; minutes: number; lane: number; lanes: number }
+// 시간표에 그릴 이미 잡힌 상담. 같은 시간에 둘 이상이면 한 묶음(group)으로 보고 칸을 나눠 나란히 놓는다(lane 번째, 모두 lanes 칸)
+export type BusyBlock = { id: string; name: string; day: string; minutes: number; duration: number; group: number; lane: number; lanes: number }
 
 export function busyBlocks(list: Booked[], days: string[]): BusyBlock[] {
-  const blocks = list.map((x) => ({ id: x.id, name: x.name, ...slotOf(x.scheduledAt), lane: 0, lanes: 1 }))
+  const blocks = list.map((x) => ({ id: x.id, name: x.name, ...slotOf(x.scheduledAt), duration: x.duration, group: 0, lane: 0, lanes: 1 }))
     .filter((b) => days.includes(b.day))
     .sort((a, b) => (a.day === b.day ? a.minutes - b.minutes : a.day < b.day ? -1 : 1))
   let group: BusyBlock[] = []
   for (const b of blocks) {
     const last = group.at(-1)
-    if (!last || last.day !== b.day || group.every((x) => x.minutes + SESSION_MINUTES <= b.minutes)) group = []
-    const used = group.filter((x) => x.minutes + SESSION_MINUTES > b.minutes).map((x) => x.lane)
+    if (!last || last.day !== b.day || group.every((x) => x.minutes + x.duration <= b.minutes)) group = []
+    b.group = (group[0]?.group ?? (last?.group ?? 0) + 1)
+    const used = group.filter((x) => x.minutes + x.duration > b.minutes).map((x) => x.lane)
     while (used.includes(b.lane)) b.lane++
     group.push(b)
     const lanes = Math.max(...group.map((x) => x.lane)) + 1
@@ -210,11 +248,11 @@ export function busyBlocks(list: Booked[], days: string[]): BusyBlock[] {
 }
 
 // 평소 시각 밖에 잡힌 상담이 있으면 시작부터 끝까지 다 보이게 시간표를 늘린다
-export function gridHours(blocks: { minutes: number }[]): number[] {
+export function gridHours(blocks: { minutes: number; duration: number }[]): number[] {
   const from = Math.min(GRID_HOURS[0], ...blocks.map((b) => Math.floor(b.minutes / 60)))
-  const to = Math.min(23, Math.max(GRID_HOURS[GRID_HOURS.length - 1], ...blocks.map((b) => Math.floor((b.minutes + SESSION_MINUTES - 1) / 60))))
+  const to = Math.min(23, Math.max(GRID_HOURS[GRID_HOURS.length - 1], ...blocks.map((b) => Math.floor((b.minutes + b.duration - 1) / 60))))
   return Array.from({ length: to - from + 1 }, (_, i) => from + i)
 }
 
-export const overlaps = (blocks: BusyBlock[], day: string, minutes: number): BusyBlock | undefined =>
-  blocks.find((b) => b.day === day && b.minutes < minutes + SLOT_MINUTES && minutes < b.minutes + SESSION_MINUTES)
+export const overlaps = (blocks: BusyBlock[], day: string, minutes: number, duration = SLOT_MINUTES): BusyBlock | undefined =>
+  blocks.find((b) => b.day === day && b.minutes < minutes + duration && minutes < b.minutes + b.duration)

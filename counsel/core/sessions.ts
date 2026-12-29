@@ -1,4 +1,4 @@
-// 상담 진행 바꾸기 규칙. DB 함수 counsel_private._change_session(20261229000001)과 같아야 하고 sessions.test.ts 가 대조한다.
+// 상담 진행 바꾸기 규칙. DB 함수 counsel_private._change_session(20261229000003)과 같아야 하고 sessions.test.ts 가 대조한다.
 import { t, type CopyKey } from './copy.ko.ts'
 import type { SessionStatus } from './purchases.ts'
 
@@ -34,12 +34,17 @@ export function methodLabel(m: string | null): string | null {
   return m === 'offline' || m === 'online' ? t(`center.mode.${m}` as CopyKey) : null
 }
 
-export type SessionActionInput = { action: SessionAction; scheduledAt: string; method: SessionMethod | ''; reason: string }
-export type SessionActionErrors = Partial<Record<'scheduledAt' | 'reason', CopyKey>>
+export type SessionActionInput = { action: SessionAction; scheduledAt: string; duration: number; method: SessionMethod | ''; reason: string }
+export type SessionActionErrors = Partial<Record<'scheduledAt' | 'duration' | 'reason', CopyKey>>
 
 export function validateSessionAction(v: SessionActionInput): SessionActionErrors {
   const e: SessionActionErrors = {}
-  if (NEEDS_SCHEDULE.includes(v.action) && !v.scheduledAt) e.scheduledAt = 'session.error.scheduleRequired'
+  if (NEEDS_SCHEDULE.includes(v.action)) {
+    const [h, m] = v.scheduledAt.slice(11).split(':').map(Number)
+    // 일시 칸은 연도를 한 자씩 칠 때마다 0002년 같은 값을 준다
+    if (!/^20\d\d-/.test(v.scheduledAt)) e.scheduledAt = 'session.error.scheduleRequired'
+    else if (h * 60 + m + v.duration > 24 * 60) e.duration = 'session.error.pastMidnight'
+  }
   if (NEEDS_REASON.includes(v.action) && !v.reason.trim()) e.reason = 'session.error.reasonRequired'
   if (v.reason.trim().length > 500) e.reason = 'session.error.reasonLength'
   return e
@@ -63,8 +68,10 @@ export type SessionEvent = {
   to_center: string | null
   from_scheduled_at: string | null
   to_scheduled_at: string | null
+  from_duration_min: number | null
+  to_duration_min: number | null
   note: string | null
 }
 
 export const SESSION_EVENT_COLUMNS =
-  'id, session_id, at, actor, kind, from_status, to_status, from_center, to_center, from_scheduled_at, to_scheduled_at, note'
+  'id, session_id, at, actor, kind, from_status, to_status, from_center, to_center, from_scheduled_at, to_scheduled_at, from_duration_min, to_duration_min, note'

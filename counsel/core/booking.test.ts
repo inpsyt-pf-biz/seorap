@@ -1,6 +1,6 @@
 import { assertEquals } from '@std/assert'
 import {
-  birthText, bookingWarnings, busyBlocks, canPick, changeUntil, contactBy, dayText, firstWeek, fitText, freeTime, gridHours, isFree, methodFromPreference, minutesText, mondayOf, overlaps, preferredMethodText, slotIso, slotOf, splitSchedule, testDue, weekOf, weekText,
+  birthText, bookingWarnings, busyBlocks, canPick, changeUntil, contactBy, dayText, durationText, firstWeek, fitText, freeTime, freeUntil, gridHours, isFree, maxDuration, methodFromPreference, minutesText, mondayOf, overlaps, preferredMethodText, sessionWhen, slotIso, slotOf, splitSchedule, testDue, weekOf, weekText,
 } from './booking.ts'
 
 Deno.test('주: 월요일부터 일요일까지, 해가 바뀌어도 이어진다', () => {
@@ -24,6 +24,18 @@ Deno.test('시간표 자리와 일시를 오간다', () => {
   assertEquals(slotIso('2027-01-06', 19 * 60 + 30), '2027-01-06T19:30:00+09:00')
   assertEquals(slotOf('2027-01-06T10:30:00+00:00'), { day: '2027-01-06', minutes: 19 * 60 + 30 })
   assertEquals([minutesText(9 * 60), minutesText(12 * 60), minutesText(19 * 60 + 30)], ['오전 9시', '오후 12시', '오후 7시 30분'])
+})
+
+Deno.test('상담 길이: 끝나는 시각까지 말하고, 낮 12시를 넘기면 오전 오후를 다시 적는다', () => {
+  assertEquals([30, 60, 90, 120, 480].map(durationText), ['30분', '1시간', '1시간 30분', '2시간', '8시간'])
+  const say = (time: string, min: number | null) => sessionWhen(`2027-01-06T${time}:00+09:00`, min, new Date('2026-12-29T10:00:00+09:00'))
+  assertEquals([say('19:00', 120), say('11:00', 120), say('11:30', 30), say('12:00', 90), say('22:30', 90), say('19:00', null)], [
+    '1월 6일(수) 오후 7시~9시 (2시간)', '1월 6일(수) 오전 11시~오후 1시 (2시간)', '1월 6일(수) 오전 11시 30분~오후 12시 (30분)', '1월 6일(수) 오후 12시~1시 30분 (1시간 30분)', '1월 6일(수) 오후 10시 30분~자정 (1시간 30분)', '1월 6일(수) 오후 7시',
+  ])
+  // 반년 넘게 떨어진 날은 어느 해인지도 적는다
+  assertEquals([60, null].map((min) => sessionWhen('2026-01-06T19:00:00+09:00', min, new Date('2026-12-29T10:00:00+09:00'))), ['2026년 1월 6일(화) 오후 7시~8시 (1시간)', '2026년 1월 6일(화) 오후 7시'])
+  // 8시간까지, 자정은 넘기지 않는다
+  assertEquals([9, 16, 22.5].map((h) => maxDuration(h * 60)), [480, 480, 90])
 })
 
 Deno.test('지난 시각과 1년 뒤는 고를 수 없다', () => {
@@ -58,21 +70,27 @@ Deno.test('고객에게 말할 기한: 지났으면 말하지 않는다', () => 
 })
 
 Deno.test('이미 잡힌 상담: 그 주 것만, 겹치면 나란히 나눈다', () => {
-  const at = (id: string, day: string, time: string) => ({ id, name: id, scheduledAt: `${day}T${time}:00+09:00` })
+  const at = (id: string, day: string, time: string, duration = 60) => ({ id, name: id, scheduledAt: `${day}T${time}:00+09:00`, duration })
   const blocks = busyBlocks([
     at('나', '2027-01-06', '15:30'), at('가', '2027-01-06', '15:00'), at('다', '2027-01-06', '16:00'), at('라', '2027-01-06', '19:00'), at('마', '2027-01-13', '15:00'),
   ], weekOf('2027-01-04'))
   assertEquals(blocks.map((b) => [b.id, b.lane, b.lanes]), [['가', 0, 2], ['나', 1, 2], ['다', 0, 2], ['라', 0, 1]])
+  // 이어서 겹친 셋은 한 묶음이라 함께 줄어든다
+  assertEquals(blocks.map((b) => b.group), [1, 1, 1, 2])
   // 한 시간 상담이 두 칸을 차지한다. 끝나는 시각부터는 비어 있다
   assertEquals([15 * 60, 19 * 60 + 30, 20 * 60, 18 * 60 + 30].map((m) => overlaps(blocks, '2027-01-06', m)?.id), ['가', '라', undefined, undefined])
+  // 두 시간 상담은 두 시간만큼 자리를 차지한다
+  const long = busyBlocks([at('가', '2027-01-06', '15:00', 120), at('나', '2027-01-06', '16:30', 30)], weekOf('2027-01-04'))
+  assertEquals(long.map((b) => [b.id, b.lane, b.lanes]), [['가', 0, 2], ['나', 1, 2]])
+  assertEquals([120, 150].map((min) => overlaps(long, '2027-01-06', 13 * 60, min)?.id), [undefined, '가'])
 })
 
 Deno.test('시간표 시각: 평소 오전 9시부터 오후 9시 줄까지, 밖에 잡힌 상담이 있으면 늘린다', () => {
   const ends = (h: number[]) => [h[0], h.at(-1)]
   assertEquals(ends(gridHours([])), [9, 21])
-  assertEquals(ends(gridHours([{ minutes: 7 * 60 + 30 }, { minutes: 22 * 60 }])), [7, 22])
+  assertEquals(ends(gridHours([{ minutes: 7 * 60 + 30, duration: 60 }, { minutes: 22 * 60, duration: 60 }])), [7, 22])
   // 오후 9시 30분 상담은 10시 30분에 끝난다. 자정은 넘기지 않는다
-  assertEquals([ends(gridHours([{ minutes: 21 * 60 + 30 }])), ends(gridHours([{ minutes: 23 * 60 + 30 }]))], [[9, 22], [9, 23]])
+  assertEquals([ends(gridHours([{ minutes: 21 * 60 + 30, duration: 60 }])), ends(gridHours([{ minutes: 20 * 60, duration: 240 }]))], [[9, 22], [9, 23]])
 })
 
 Deno.test('처음 보여 주는 주: 희망한 날이 든 주. 지났거나 잡을 수 없는 날이면 내일이 든 주', () => {
@@ -88,6 +106,9 @@ Deno.test('가능한 때: 고른 칸을 요일과 시각으로 바꿔 시간표�
   // 수요일 저녁 6시부터 8시 30분 칸까지, 토요일은 오전만, 일요일은 없다
   assertEquals([17.5, 18, 20.5, 21].map((h) => free('2027-01-06', h)), [false, true, true, false])
   assertEquals([free('2027-01-09', 9), free('2027-01-09', 11.5), free('2027-01-09', 12), free('2027-01-10', 10)], [true, true, false, false])
+  // 이어진 시간대는 하나로 본다. 저녁까지 된다고 했으면 오후에 시작한 상담도 밤 9시까지다
+  const long = freeTime(cells(['평일', '오전', '9~12시'], ['평일', '저녁', '18~21시'], ['평일', '오후', '12~18시'], ['토요일', '오전', '9~12시']))!
+  assertEquals([freeUntil(long, '2027-01-06', 17 * 60), freeUntil(long, '2027-01-09', 10 * 60)], [21 * 60, 12 * 60])
   // 언제부터 된다고 한 날 앞은 칠하지 않는다
   const later = freeTime({ ...cells(['평일', '저녁', '18~21시']), start_date: '2027-01-06' })!
   assertEquals([isFree(later, '2027-01-05', 18 * 60), isFree(later, '2027-01-06', 18 * 60)], [false, true])
@@ -114,24 +135,27 @@ Deno.test('가능한 때: 어드민에서 고친 요일과 시간도 읽고, 읽
 
 Deno.test('고른 시간이 고객의 답과 맞는지 말한다. 글로만 받은 신청서면 말하지 않는다', () => {
   const f = freeTime(cells(['평일', '저녁', '18~21시']))
-  const say = (day: string, h: number) => fitText(f, '2027-01-06', day, h * 60)
+  const say = (day: string, h: number) => fitText(f, '2027-01-06', day, h * 60, 60)
   assertEquals([say('2027-01-06', 19), say('2027-01-07', 19), say('2027-01-06', 15), say('2027-01-07', 15)], [
     '고객이 희망한 날이고, 가능하다고 한 시간이에요', '고객이 가능하다고 한 시간이에요', '고객이 희망한 날이지만, 가능하다고 한 시간은 아니에요', '고객이 가능하다고 한 시간이 아니에요',
   ])
-  assertEquals(fitText(null, '2027-01-06', '2027-01-06', 900), null)
+  assertEquals([say('2027-01-06', 20.5), say('2027-01-07', 20.5)], ['고객이 희망한 날이지만, 가능하다고 한 시간보다 늦게 끝나요', '고객이 가능하다고 한 시간보다 늦게 끝나요'])
+  assertEquals(fitText(null, '2027-01-06', '2027-01-06', 900, 60), null)
 })
 
 Deno.test('확정하기 전에 다시 묻는 것: 겹치는 상담, 모자란 검사 기간, 가능하다고 하지 않은 시간', () => {
   const free = freeTime(cells(['평일', '저녁', '18~21시']))
-  const booked = [{ id: '가', name: '강예은', scheduledAt: '2027-01-06T15:00:00+09:00' }]
-  const ask = (time: string, over = {}) => bookingWarnings({ at: `${time}:00+09:00`, free, booked, testsPending: true, ...over }, new Date('2026-12-29T10:00:00+09:00'))
+  const booked = [{ id: '가', name: '강예은', scheduledAt: '2027-01-06T15:00:00+09:00', duration: 120 }]
+  const ask = (time: string, over = {}) => bookingWarnings({ at: `${time}:00+09:00`, duration: 60, free, booked, testsPending: true, ...over }, new Date('2026-12-29T10:00:00+09:00'))
   assertEquals(ask('2027-01-06T19:00'), [])
   assertEquals(ask('2027-01-07T15:00'), ['고객이 가능하다고 한 때와 달라요. 통화에서 정한 시간이 맞나요?'])
   assertEquals(ask('2027-01-06T15:00'), ['이 시간에 강예은 님 상담이 이미 있어요.', '고객이 가능하다고 한 때와도 달라요. 통화에서 정한 시간이 맞나요?'])
-  // 한 시간 상담이라 30분 앞뒤도 겹친다. 끝나는 시각부터는 겹치지 않는다
-  assertEquals(['14:30', '15:30', '14:00', '16:00'].map((h) => ask(`2027-01-06T${h}`, { free: null })), [
-    ['오후 3시에 잡힌 강예은 님 상담과 시간이 겹쳐요.'], ['오후 3시에 잡힌 강예은 님 상담과 시간이 겹쳐요.'], [], [],
-  ])
+  // 두 상담의 실제 길이로 견준다. 끝나는 시각부터는 겹치지 않는다
+  const near = ['오후 3시~5시에 잡힌 강예은 님 상담과 시간이 겹쳐요.']
+  assertEquals(['14:30', '16:30', '14:00', '17:00'].map((h) => ask(`2027-01-06T${h}`, { free: null })), [near, near, [], []])
+  assertEquals(ask('2027-01-06T14:00', { free: null, duration: 90 }), near)
+  // 시작은 맞지만 가능하다고 한 시간보다 늦게 끝나면 끝나는 시간을 확인하게 한다
+  assertEquals([60, 90, 120].map((duration) => ask('2027-01-06T19:30', { duration })), [[], [], ['고객이 가능하다고 한 때는 오후 9시까지예요. 끝나는 시간이 맞나요?']])
   // 상담 3일 전이 오늘이면 아직 할 수 있다
   assertEquals([ask('2027-01-01T19:00'), ask('2026-12-31T19:00')], [[], ['상담까지 3일이 남지 않아 검사를 마칠 시간이 모자라요.']])
   assertEquals(ask('2026-12-31T19:00', { testsPending: false }), [])

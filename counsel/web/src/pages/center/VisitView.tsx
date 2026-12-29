@@ -1,7 +1,7 @@
 import { Box, Divider, Stack, Typography } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
-import { birthText, bookingWhen, changeUntil, splitSchedule, testDue } from '@counsel-core/booking.ts'
+import { birthText, bookingWhen, changeUntil, sessionWhen, splitSchedule, testDue } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { methodLabel } from '@counsel-core/sessions.ts'
 import { guardianText } from '../../components/center/guardian'
@@ -13,7 +13,7 @@ import { useCenterHome } from './centerHome'
 
 // 기록 한 줄. 센터가 한 일과 인싸이트가 한 일을 나눠 적는다
 function eventText(e: CenterEvent): string | null {
-  const when = e.to_scheduled_at ? bookingWhen(e.to_scheduled_at) : ''
+  const when = e.to_scheduled_at ? sessionWhen(e.to_scheduled_at, e.to_duration_min) : ''
   if (e.kind === 'assigned' || e.kind === 'reassigned') return t('visit.log.requested')
   if (e.kind === 'rescheduled') return t('visit.log.rescheduled', { when })
   if (e.to_status === 'confirmed') return t(e.by_center ? 'visit.log.confirmedCenter' : 'visit.log.confirmedHq', { when })
@@ -37,7 +37,7 @@ export default function VisitView({ session: s }: { session: CenterBookedDetail 
   return (
     <Stack spacing={2.25}>
       <PageHead name={s.client_name} status={s.status} seq={s.seq} seqCount={s.seq_count} />
-      <Slot state="done" main={s.scheduled_at ? bookingWhen(s.scheduled_at) : t('center.empty')}
+      <Slot state="done" main={s.scheduled_at ? sessionWhen(s.scheduled_at, s.duration_min) : t('center.empty')}
         sub={method && byCenter ? t('visit.shared', { method }) : method} right={<PhoneButton contact={s} />} />
       <Stack direction={{ xs: 'column', md: 'row' }} sx={{ gap: 3.5, pt: 0.5 }}>
         <Box sx={{ width: { md: 270 }, flexShrink: 0 }}>

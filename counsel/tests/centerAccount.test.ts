@@ -57,11 +57,11 @@ async function create(application: Record<string, unknown> | null = APP) {
 const assign = (who: typeof admin, ids: string[], center: string, note = '') => who.rpc('rpc_assign_sessions', { p_session_ids: ids, p_center_id: center, p_note: note })
 const versionOf = async (id: string) => (await sql<{ version: number }[]>`select version from counsel.sessions where id = ${id}`)[0].version
 async function hqUpdate(id: string, action: string, at: string | null = null, reason = '') {
-  const r = await manager.rpc('rpc_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: action, p_scheduled_at: at, p_method: at ? 'offline' : null, p_reason: reason })
+  const r = await manager.rpc('rpc_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: action, p_scheduled_at: at, p_duration_min: at ? 90 : null, p_method: at ? 'offline' : null, p_reason: reason })
   assertEquals(r.error, null)
 }
 const book = async (who: typeof admin, id: string, over: Record<string, unknown> = {}) =>
-  who.rpc('rpc_center_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline', ...over })
+  who.rpc('rpc_center_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline', ...over })
 // 며칠 뒤 오후 7시(한국 시각)
 const slot = (days: number, time = '19:00') => {
   const day = new Date(Date.now() + 9 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10)
@@ -77,7 +77,7 @@ const detail = (who: typeof admin, id: string) => who.rpc('rpc_center_session', 
 const keys = (o: unknown) => Object.keys(o as Record<string, unknown>).sort()
 const code = (r: { error: { message: string } | null }) => r.error?.message
 
-const LIST_BASE = ['client_name', 'id', 'method', 'scheduled_at', 'seq', 'seq_count', 'status']
+const LIST_BASE = ['client_name', 'duration_min', 'id', 'method', 'scheduled_at', 'seq', 'seq_count', 'status']
 const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'first_contact', 'guardian_name', 'guardian_phone', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
 const LIST_CONFIRMED = [...LIST_BASE, 'tests_left', 'tests_total'].sort()
 const DETAIL_CANCELLED = [...LIST_BASE, 'version'].sort()
@@ -120,7 +120,7 @@ Deno.test({
         const s = await create()
         await assign(manager, [s.id], A)
         assertEquals(code(await assign(one, [s.id], B)), 'COUNSEL:FORBIDDEN')
-        const bad = await one.rpc('rpc_update_session', { p_session_id: s.id, p_version: await versionOf(s.id), p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline', p_reason: '' })
+        const bad = await one.rpc('rpc_update_session', { p_session_id: s.id, p_version: await versionOf(s.id), p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline', p_reason: '' })
         assertEquals(code(bad), 'COUNSEL:FORBIDDEN')
         assertEquals(code(await one.rpc('rpc_add_purchase_note', { p_purchase_id: s.purchase_id, p_body: 'x' })), 'COUNSEL:FORBIDDEN')
         // 로그인한 사람이 부를 수 있는 함수는 모두 능력을 확인하거나 센터 전용이다
@@ -136,11 +136,11 @@ Deno.test({
         for (const who of [admin, manager, nobody]) {
           assertEquals(code(await who.rpc('rpc_center_sessions')), 'COUNSEL:FORBIDDEN')
           assertEquals(code(await detail(who, id)), 'COUNSEL:FORBIDDEN')
-          assertEquals(code(await who.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline' })), 'COUNSEL:FORBIDDEN')
+          assertEquals(code(await who.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline' })), 'COUNSEL:FORBIDDEN')
         }
         assertEquals((await anon.rpc('rpc_center_sessions')).error?.code, '42501')
         assertEquals((await detail(anon, id)).error?.code, '42501')
-        assertEquals((await anon.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline' })).error?.code, '42501')
+        assertEquals((await anon.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline' })).error?.code, '42501')
       })
 
       await t.step('요청할 수 없는 회차: 신청서·동의·전화번호가 없으면 배정하지 않고 이유를 돌려준다. 화면 규칙과 같다', async () => {
@@ -171,7 +171,7 @@ Deno.test({
         const d = await detail(one, s.id)
         assertEquals(keys(d.data), DETAIL_REQUESTED)
         assertEquals(d.data.events.map((e: { kind: string; by_center: boolean }) => [e.kind, e.by_center]), [['assigned', false]])
-        assertEquals(keys(d.data.events[0]), ['at', 'by_center', 'id', 'kind', 'to_scheduled_at', 'to_status'])
+        assertEquals(keys(d.data.events[0]), ['at', 'by_center', 'id', 'kind', 'to_duration_min', 'to_scheduled_at', 'to_status'])
         assert(!JSON.stringify([row, d.data]).includes('비밀') && !JSON.stringify([row, d.data]).includes('secret'))
         // 다른 센터에는 없는 건과 똑같이 보인다
         assertEquals(await seen(two, s.id), undefined)
@@ -188,11 +188,11 @@ Deno.test({
         assertEquals([r.center.name, r.hq_phone], [account('center1').name, '02-0000-0100'])
       })
 
-      await t.step('예약 확정: 방식·일시를 꼭 받고, 지난 시각·1년 뒤·30분 단위가 아닌 시각과 다른 일은 거부한다', async () => {
+      await t.step('예약 확정: 방식·일시·길이를 꼭 받고, 지난 시각·1년 뒤·30분 단위가 아닌 시각·자정을 넘기는 길이와 다른 일은 거부한다', async () => {
         const s = await create()
         await assign(manager, [s.id], A)
         const bad = [
-          { p_method: null }, { p_scheduled_at: null }, { p_method: 'phone' }, { p_scheduled_at: slot(-1) }, { p_scheduled_at: slot(400) }, { p_scheduled_at: 'infinity' },
+          { p_method: null }, { p_scheduled_at: null }, { p_duration_min: null }, { p_duration_min: 45 }, { p_duration_min: 510 }, { p_scheduled_at: slot(3, '23:00') }, { p_method: 'phone' }, { p_scheduled_at: slot(-1) }, { p_scheduled_at: slot(400) }, { p_scheduled_at: 'infinity' },
           { p_scheduled_at: slot(3, '19:15') }, { p_scheduled_at: slot(3, '19:00').replace(':00+', ':01+') },
           { p_action: 'cancel' }, { p_action: 'complete' }, { p_action: 'unable' }, { p_action: 'reschedule' }, { p_action: null },
         ]
@@ -204,8 +204,8 @@ Deno.test({
         // 확정한 건을 다시 확정하지 못한다
         assertEquals(code(await book(one, s.id)), 'COUNSEL:INVALID_TRANSITION')
         // 인싸이트에 바로 보인다: 상태·일시·방식과, 누가 바꿨는지
-        const hq = await manager.from('sessions').select('status, scheduled_at, method, center_id').eq('id', s.id).single()
-        assertEquals([hq.data!.status, Date.parse(hq.data!.scheduled_at), hq.data!.method, hq.data!.center_id], ['confirmed', Date.parse(slot(3)), 'offline', A])
+        const hq = await manager.from('sessions').select('status, scheduled_at, duration_min, method, center_id').eq('id', s.id).single()
+        assertEquals([hq.data!.status, Date.parse(hq.data!.scheduled_at), hq.data!.duration_min, hq.data!.method, hq.data!.center_id], ['confirmed', Date.parse(slot(3)), 90, 'offline', A])
         const ev = await manager.from('session_events').select('kind, from_status, to_status, actor, to_scheduled_at').eq('session_id', s.id).order('id', { ascending: false }).limit(1).single()
         assertEquals([ev.data!.kind, ev.data!.from_status, ev.data!.to_status, ev.data!.actor], ['status_changed', 'requested', 'confirmed', (await one.auth.getUser()).data.user!.id])
       })

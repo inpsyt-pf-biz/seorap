@@ -193,7 +193,7 @@ async function seedPurchases() {
       }
       const step = async (action: string, at: string | null, reason: string) => {
         const [{ version }] = await tx<{ version: number }[]>`select version from counsel.sessions where id = ${s.id}`
-        await tx`select counsel.rpc_update_session(${s.id}, ${version}, ${action}, ${at}::timestamptz, ${at ? 'offline' : null}, ${reason})`
+        await tx`select counsel.rpc_update_session(${s.id}, ${version}, ${action}, ${at}::timestamptz, ${at ? 60 : null}, ${at ? 'offline' : null}, ${reason})`
       }
       if (x.status === 'confirmed' || x.status === 'completed') await step('confirm', x.at!, '')
       if (x.status === 'completed') await step('complete', null, '')
@@ -204,7 +204,7 @@ async function seedPurchases() {
     const [r] = await tx<{ id: string; version: number }[]>`
       select s.id, s.version from counsel.sessions s join counsel.naver_product_orders n on n.purchase_id = s.purchase_id
       where n.naver_product_order_id = ${productOrderIdOf(8)} and s.seq = 1`
-    await tx`select counsel.rpc_update_session(${r.id}, ${r.version}, 'reschedule', '2026-10-16T15:00:00+09:00'::timestamptz, 'online', '(가짜 예시) 보호자 요청으로 비대면 변경')`
+    await tx`select counsel.rpc_update_session(${r.id}, ${r.version}, 'reschedule', '2026-10-16T15:00:00+09:00'::timestamptz, 60, 'online', '(가짜 예시) 보호자 요청으로 비대면 변경')`
     for (const [name, list] of Object.entries(COUNSELORS)) {
       for (const [who, memo] of list) await tx`select counsel.rpc_save_counselor(${null}, ${1}, ${centerId(name)}, ${who}, ${memo}, ${true})`
     }

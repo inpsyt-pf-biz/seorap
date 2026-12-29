@@ -1,6 +1,7 @@
 // 체험판 전용: 화면이 부르는 DB 쓰기 함수(counsel.rpc_*)를 메모리 속 표로 흉내 낸다.
 // 규칙의 정본은 supabase/migrations 의 SQL 이다. 같은 순서로 검사하고, 같은 오류 코드를 던지고, 같은 기록(상담 기록·메모·대기함)을 남긴다.
 // 줄마다 지키는 CHECK(글자 수·형식)는 화면에서 고를 수 있는 값 위주로만 옮겼다.
+import { DURATIONS, maxDuration, slotOf } from '@counsel-core/booking.ts'
 import { requestBlock } from '@counsel-core/purchases.ts'
 import type { Row } from './query'
 import type { DemoDb } from './store'
@@ -83,7 +84,7 @@ function addEvent(db: DemoDb, e: Row) {
   const events = tbl(db, 'session_events')
   events.push({
     id: nextId(events), at: now(), actor: uid(db), from_status: null, to_status: null, from_center: null, to_center: null,
-    from_scheduled_at: null, to_scheduled_at: null, note: null, ...e,
+    from_scheduled_at: null, to_scheduled_at: null, from_duration_min: null, to_duration_min: null, note: null, ...e,
   })
 }
 
@@ -138,7 +139,7 @@ function newNaverOrder(db: DemoDb, purchaseId: string, productOrderId: string) {
 function newSession(db: DemoDb, purchaseId: string, kind: 'created' | 'imported') {
   const id = uuid()
   tbl(db, 'sessions').push({
-    id, purchase_id: purchaseId, seq: 1, status: 'unassigned', center_id: null, assigned_at: null, assigned_by: null, scheduled_at: null,
+    id, purchase_id: purchaseId, seq: 1, status: 'unassigned', center_id: null, assigned_at: null, assigned_by: null, scheduled_at: null, duration_min: null,
     method: null, cost: null, version: 1, created_at: now(), updated_at: now(), updated_by: uid(db),
   })
   addEvent(db, { session_id: id, kind, to_status: 'unassigned' })
@@ -222,7 +223,7 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
         continue
       }
       const before = { status: s.status, center: s.center_id ?? null }
-      Object.assign(s, { status: 'requested', center_id: centerId, scheduled_at: null, assigned_at: now(), assigned_by: uid(db), updated_by: uid(db) })
+      Object.assign(s, { status: 'requested', center_id: centerId, scheduled_at: null, duration_min: null, assigned_at: now(), assigned_by: uid(db), updated_by: uid(db) })
       touch(s)
       addEvent(db, {
         session_id: s.id, kind: before.center === null ? 'assigned' : 'reassigned', from_status: before.status, to_status: 'requested',
@@ -256,10 +257,13 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     if ((schedule && at === null) || (['reschedule', 'unable', 'cancel'].includes(action) && reason === null)) {
       fail('INVALID_INPUT', 'scheduled_at or reason required')
     }
-    const before = { center: s.center_id ?? null, scheduled: s.scheduled_at ?? null }
+    const duration = p.p_duration_min as number | null
+    if (schedule && !(DURATIONS.includes(duration ?? 0) && duration! <= maxDuration(slotOf(at!).minutes))) fail('INVALID_INPUT', 'duration_min')
+    const before = { center: s.center_id ?? null, scheduled: s.scheduled_at ?? null, duration: s.duration_min ?? null }
     s.status = to
     if (schedule) {
       s.scheduled_at = at
+      s.duration_min = duration
       s.method = method ?? s.method
     }
     s.updated_by = uid(db)
@@ -267,7 +271,7 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     addEvent(db, {
       session_id: s.id, kind: action === 'reschedule' ? 'rescheduled' : 'status_changed', from_status: from, to_status: to,
       from_center: before.center, to_center: before.center, from_scheduled_at: before.scheduled, to_scheduled_at: schedule ? at : before.scheduled,
-      note: reason,
+      from_duration_min: before.duration, to_duration_min: schedule ? duration : before.duration, note: reason,
     })
     return s.version
   },

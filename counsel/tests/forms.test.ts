@@ -223,7 +223,7 @@ Deno.test({ name: '신청서 템플릿', sanitizeResources: false, sanitizeOps: 
     assertEquals(before, [{ purchase_id: r.purchase_id, seq: 1, status: 'unassigned', scheduled_at: null, center_name: null }])
     const name = `[시험F] 센터 ${tag()}`
     const [c] = await sql`insert into counsel.centers (name, status) values (${name}, 'active') returning id`
-    await sql`update counsel.sessions set status = 'confirmed', center_id = ${c.id}, scheduled_at = '2026-11-26T05:00:00Z' where purchase_id = ${r.purchase_id}`
+    await sql`update counsel.sessions set status = 'confirmed', center_id = ${c.id}, scheduled_at = '2026-11-26T05:00:00Z', duration_min = 60 where purchase_id = ${r.purchase_id}`
     const after = await rpcOk<Row[]>(service.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [r.purchase_id] }))
     assertEquals([after[0].status, Date.parse(after[0].scheduled_at!), after[0].center_name], ['confirmed', Date.parse('2026-11-26T05:00:00Z'), name])
     assertEquals(await rpcOk(service.rpc('rpc_seorap_counsel_status', { p_purchase_ids: [] })), [])

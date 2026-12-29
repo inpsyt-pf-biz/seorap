@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Chip, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
-import { formatKstDate, formatKstDateTime } from '@seorap-core/time.ts'
+import { formatKstDate } from '@seorap-core/time.ts'
+import { sessionWhen } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { SESSION_STATUSES, purchaseTypeLabel, sessionStatusLabel } from '@counsel-core/purchases.ts'
@@ -56,7 +57,7 @@ export default function CenterSessionsPanel({ centerId }: { centerId: string }) 
                         <TableCell><Typography variant="body2">{purchaseTypeLabel(r.purchases?.purchase_type ?? null)}</Typography></TableCell>
                         <TableCell><Typography variant="body2">{t('session.seq', { n: r.seq })}</Typography></TableCell>
                         <TableCell><SessionStatusChip status={r.status} /></TableCell>
-                        <TableCell><Typography variant="body2">{r.scheduled_at ? formatKstDateTime(r.scheduled_at) : t('center.empty')}</Typography></TableCell>
+                        <TableCell><Typography variant="body2">{r.scheduled_at ? sessionWhen(r.scheduled_at, r.duration_min) : t('center.empty')}</Typography></TableCell>
                         <TableCell><Typography variant="body2">{r.assigned_at ? formatKstDate(r.assigned_at) : t('center.empty')}</Typography></TableCell>
                       </TableRow>
                     )
