@@ -1,12 +1,11 @@
 // 센터가 고객과 통화하며 상담 일시를 정할 때 쓰는 규칙. 날짜는 한국 날짜 'YYYY-MM-DD' 글자, 시각은 0시부터 센 분으로 다룬다.
-import { bookingWhen, changeUntil, durationText, testDue } from '../../supabase/functions/_shared/core/counselBooking.ts'
+import { EXAM_DUE_DAYS, bookingWhen, changeUntil, durationText, testDue } from '../../supabase/functions/_shared/core/counselBooking.ts'
 import { type LedgerAvailability, scheduleParts } from '../../supabase/functions/_shared/core/counselForm.ts'
 import { formatKstDate, formatKstDateTime } from '../../supabase/functions/_shared/core/time.ts'
 import { contactDue } from '../../supabase/functions/_shared/core/workdays.ts'
 import { t } from './copy.ko.ts'
 import { addDays } from './dateRange.ts'
 import { parseSlot } from './forms.ts'
-import { EXAM_DUE_DAYS } from './purchases.ts'
 import { methodLabel, type SessionMethod } from './sessions.ts'
 
 // 고르는 단위(분). 시작은 정각과 30분만(DB 함수 rpc_center_update_session), 길이는 30분 단위로 8시간까지(_change_session)
@@ -72,7 +71,7 @@ export function weekText(monday: string): string {
   return m1 === m2 ? `${m1}월 ${d1}일~${d2}일` : `${m1}월 ${d1}일~${m2}월 ${d2}일`
 }
 // 고객이 서랍에서 보는 것과 같은 말이 나오게 함께 쓴다
-export { bookingWhen, changeUntil, durationText, testDue }
+export { EXAM_DUE_DAYS, bookingWhen, changeUntil, durationText, testDue }
 
 // '오후 7시~9시', 낮 12시를 넘기면 '오전 11시~오후 1시'
 export function rangeText(minutes: number, duration: number): string {

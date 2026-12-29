@@ -60,6 +60,8 @@ Deno.test('다섯 단계: 끝난 것, 지금 할 것, 아래에 적는 글', () 
   const confirmed = session({ status: 'confirmed', scheduled_at: '2027-01-06T19:00:00+09:00' })
   assertEquals(steps(confirmed, [sent(), ok]), ['done 12월 27일(일)', 'done 12월 28일(월)', 'done 12월 29일(화)', 'now 1월 3일(일)까지', 'todo 1월 6일(수)'])
   assertEquals(steps(confirmed, [sent(), ok], undefined, [tests[0]]), ['done 12월 27일(일)', 'done 12월 28일(월)', 'done 12월 29일(화)', 'done 12월 28일(월)', 'now 1월 6일(수)'])
+  // 지워진 검사의 완료 날짜는 쓰지 않는다
+  assertEquals(steps(confirmed, [sent(), ok], undefined, [tests[0], { exam_status: 'deleted', exam_completed_at: '2026-12-29T09:00:00+09:00' }])[3], 'done 12월 28일(월)')
   const no = ev('status_changed', { to_status: 'unable' })
   assertEquals(steps(session({ status: 'unable' }), [sent(), no])[1], 'now 다시 요청해 주세요')
   // 신청서 없이 등록한 지난 건: 이미 확정했으면 신청서를 지금 할 일로 세우지 않는다
@@ -81,6 +83,8 @@ Deno.test('가까운 센터: 자유롭게 적은 사는 곳에서 시·도와 �
   const c = (location_sido: string | null, location_sigungu: string | null) => ({ location_sido, location_sigungu })
   assertEquals([nearness('서울 강남구', c('서울', '강남')), nearness('서울특별시 서초구', c('서울', '강남')), nearness('경기도 수원시', c('경기', '수원')), nearness('충청남도 천안시', c('충남', '천안'))], [2, 1, 2, 2])
   assertEquals([nearness('경기 광주시', c('광주', '광산')), nearness('부산 해운대구', c('서울', '강남')), nearness(null, c('서울', '강남')), nearness('강남구', c('서울', '강남')), nearness('서울', c(null, null))], [0, 0, 0, 0, 0])
+  // 이름이 한 글자인 구를 다른 구로 잘못 알지 않는다. 센터 정보에는 '중'으로도 '중구'로도 적혀 있다
+  assertEquals([nearness('서울 중랑구', c('서울', '중')), nearness('서울 중구', c('서울', '중')), nearness('서울시 중구 가상동', c('서울', '중구')), nearness('부산 동래구', c('부산', '동')), nearness('부산광역시 동구', c('부산', '동'))], [1, 2, 2, 1, 2])
   const list = [{ name: '먼 곳', ...c('부산', '해운대'), open_count: 0 }, { name: '바쁜 곳', ...c('서울', '마포'), open_count: 5 }, { name: '한가한 곳', ...c('서울', '강남'), open_count: 1 }, { name: '같은 구', ...c('서울', '서초'), open_count: 9 }]
   assertEquals(byNearness(list, '서울 서초구').map((x) => x.name), ['같은 구', '한가한 곳', '바쁜 곳', '먼 곳'])
 })

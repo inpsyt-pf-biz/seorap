@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material'
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material'
 import { t } from '@counsel-core/copy.ko.ts'
-import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
+import { isStale, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { noticeText } from '@counsel-core/request.ts'
+import { takesCenterNote } from '@counsel-core/sessions.ts'
 import { setCenterNote, type SessionDetail } from '../../lib/api'
 import { tokens } from '../../theme/admin'
 import CopyButton from '../CopyButton'
+import ReloadedNote from '../ReloadedNote'
+import SaveError from '../SaveError'
 
 const row = { borderRadius: tokens.radius.card, p: 2, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, alignItems: { xs: 'stretch', sm: 'center' } } as const
 
@@ -36,13 +39,15 @@ export default function CenterNote({ note, canWrite, onOpen }: { note: string | 
   )
 }
 
-type NoteProps = { session: SessionDetail; note: string | null; onClose: () => void; onDone: (message: string) => Promise<void> }
+type NoteProps = { session: SessionDetail; center: string | null; note: string | null; onClose: () => void; onDone: (message: string) => Promise<void>; onReload: () => Promise<SessionDetail> }
 
-// 창을 연 때의 센터에만 남긴다. 그사이 센터가 바뀌었으면 저장되지 않는다. note 는 창을 연 때의 말이다
-export function NoteDialog({ session, note, onClose, onDone }: NoteProps) {
+// 창을 연 때의 센터에만 남긴다. 그사이 센터가 바뀌었으면 저장되지 않고, 새로 불러와 바뀐 센터를 확인해야 남길 수 있다. note 는 창을 연 때의 말이다
+export function NoteDialog({ session, center, note, onClose, onDone, onReload }: NoteProps) {
   const [text, setText] = useState(note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<CounselError | null>(null)
+  const [reloaded, setReloaded] = useState(false)
+  const allowed = takesCenterNote(session.status)
   const same = text.trim() === (note ?? '')
   const submit = async () => {
     setBusy(true)
@@ -60,14 +65,15 @@ export function NoteDialog({ session, note, onClose, onDone }: NoteProps) {
       <DialogTitle id="center-note-title">{t('request.noteOpen')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          {error && <Alert severity="error">{errorText(error)}</Alert>}
+          <SaveError error={error} onReload={async () => { await onReload(); setError(null); setReloaded(true) }} />
+          {reloaded && !error && <ReloadedNote session={session} center={center} allowed={allowed} />}
           <TextField autoFocus multiline minRows={3} label={t('request.noteField')} value={text} onChange={(e) => setText(e.target.value)}
             helperText={t(note ? 'request.noteReplace' : 'request.noteHelp')} slotProps={{ htmlInput: { maxLength: 500 } }} />
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{t('session.dialog.close')}</Button>
-        <Button variant="contained" disabled={busy || same} onClick={() => void submit()}>{t('request.noteSave')}</Button>
+        <Button variant="contained" disabled={busy || same || isStale(error) || !allowed} onClick={() => void submit()}>{t('request.noteSave')}</Button>
       </DialogActions>
     </Dialog>
   )

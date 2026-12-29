@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getMyContext } from '../lib/api'
-import { SessionContext, type SessionState, type SessionValue } from './session'
+import { SessionContext, signInProblem, type SessionState, type SessionValue } from './session'
 import { supabase } from './supabaseClient'
 
 export default function SessionProvider({ children }: { children: ReactNode }) {
@@ -30,10 +30,10 @@ export default function SessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) return false
+    if (error) return signInProblem(error.status)
     setState({ status: 'loading' })
     await load(true)
-    return true
+    return null
   }, [load])
 
   const signOut = useCallback(async () => {

@@ -3,7 +3,7 @@
 import { DEFAULT_DURATION, callWhen, contactBy, isoDayText, preferredMethodText, splitSchedule, testDue } from './booking.ts'
 import { REGIONS, type Center } from './centers.ts'
 import { t, type CopyKey } from './copy.ko.ts'
-import { examSummary } from './exams.ts'
+import { examSummary, liveTests } from './exams.ts'
 import type { SessionStatus } from './purchases.ts'
 import { shownEvents, type SessionEvent } from './sessions.ts'
 
@@ -71,7 +71,7 @@ export function bookingSteps(x: {
   const booked = s.status === 'confirmed' || s.status === 'completed'
   const exams = examSummary(x.tests)
   const examDone = exams.total > 0 && exams.completed === exams.total
-  const examAt = x.tests.map((e) => e.exam_completed_at).filter((v): v is string => !!v).sort().at(-1)
+  const examAt = liveTests(x.tests).map((e) => e.exam_completed_at).filter((v): v is string => !!v).sort().at(-1)
   const due = s.status === 'confirmed' && s.scheduled_at ? testDue(s.scheduled_at, now) : null
   const left = t('todo.testsLeft', { total: exams.total, left: exams.total - exams.completed })
   const day = (iso: string | null | undefined) => (iso ? isoDayText(iso) : '')
@@ -96,7 +96,9 @@ export function nearness(residence: string | null, c: Pick<Center, 'location_sid
   const sido = REGIONS.find((r) => text.startsWith(r))
   if (!sido || sido !== c.location_sido) return 0
   const rest = text.slice(sido.length)
-  return c.location_sigungu && new RegExp(`(^|[\\s시도])${c.location_sigungu}`).test(rest) ? 2 : 1
+  // '중'이나 '동'처럼 한 글자로 적은 구는 '구'까지 붙여 찾는다. 중랑구, 동래구가 함께 걸리지 않게
+  const place = c.location_sigungu?.length === 1 ? `${c.location_sigungu}구` : c.location_sigungu
+  return place && new RegExp(`(^|[\\s시도])${place}`).test(rest) ? 2 : 1
 }
 
 // 요청할 센터를 보이는 순서: 가까운 곳, 그다음 진행 중인 상담이 적은 곳

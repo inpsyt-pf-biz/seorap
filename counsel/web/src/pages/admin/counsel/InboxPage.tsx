@@ -58,11 +58,13 @@ export default function InboxPage() {
   // 구글폼과 서랍에 두 번 신청한 고객을 가려낸다
   const twins = useMemo(() => new Map((items ?? []).map((i) => [i.id, inboxTwins(i, purchases)])), [items, purchases])
 
-  const act = async (work: () => Promise<string>) => {
+  // 한 일이 없으면(null) 다시 읽지 않는다
+  const act = async (work: () => Promise<string | null>) => {
     setBusy(true)
     setActionError(null)
     try {
       const message = await work()
+      if (message === null) return
       await load()
       setNotice((n) => ({ message, key: (n?.key ?? 0) + 1 }))
     } catch (e) {
@@ -79,16 +81,16 @@ export default function InboxPage() {
   const again = picked.filter((i, n) => twins.get(i.id)?.length || picked.slice(0, n).some((x) => sameClient(x, i))).length
   const create = () => act(async () => t('inbox.created', { n: await createFromInbox(ids) }))
 
-  const submitByOrder = async () => {
-    if (!byOrder) return
+  // 상품주문번호로 붙이는 창. 붙일 때까지 창을 열어 두고, 못 붙이면 까닭을 창 안에 보인다
+  const showOrder = (item: InboxItem | null) => { setByOrder(item); setOrderId(item?.naver_product_order_id ?? ''); setOrderMissing(false); setActionError(null) }
+  const submitByOrder = (item: InboxItem) => act(async () => {
     setOrderMissing(false)
     const pid = await findPurchaseByOrderId(orderId)
-    if (!pid) { setOrderMissing(true); return }
-    const item = byOrder
-    setByOrder(null)
-    setOrderId('')
-    await attach(item, pid)
-  }
+    if (!pid) { setOrderMissing(true); return null }
+    await attachInbox(item.id, pid)
+    showOrder(null)
+    return t('inbox.attached')
+  })
 
   return (
     <Stack spacing={2.5}>
@@ -109,7 +111,7 @@ export default function InboxPage() {
             onClick={() => (again ? setConfirmCreate(true) : void create())}>{t('inbox.create')}</Button>
         </Paper>
       )}
-      {actionError && <Alert severity="error">{errorText(actionError)}</Alert>}
+      {actionError && !byOrder && <Alert severity="error">{errorText(actionError)}</Alert>}
       {error && <ErrorBox message={errorText(error)} />}
       {!items && !error && <Loading />}
       {items && (
@@ -186,7 +188,7 @@ export default function InboxPage() {
                             </Stack>
                           ))}
                           {canManage && (
-                            <Button size="small" onClick={() => { setByOrder(i); setOrderId(i.naver_product_order_id ?? ''); setOrderMissing(false) }}>
+                            <Button size="small" disabled={busy} onClick={() => showOrder(i)}>
                               {t('inbox.byOrder')}
                             </Button>
                           )}
@@ -201,18 +203,19 @@ export default function InboxPage() {
         </Paper>
       )}
 
-      <Dialog open={!!byOrder} onClose={() => setByOrder(null)} fullWidth maxWidth="xs">
+      <Dialog open={!!byOrder} onClose={busy ? undefined : () => showOrder(null)} fullWidth maxWidth="xs">
         <DialogTitle>{t('inbox.byOrder')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Typography variant="body2" color="text.secondary">{t('inbox.byOrderHelp')}</Typography>
             {orderMissing && <Alert severity="warning">{t('inbox.orderNotFound')}</Alert>}
+            {actionError && <Alert severity="error">{errorText(actionError)}</Alert>}
             <TextField label={t('naver.field.productOrderId')} value={orderId} onChange={(e) => setOrderId(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setByOrder(null)}>{t('session.dialog.close')}</Button>
-          <Button variant="contained" disabled={!orderId.trim() || busy} onClick={() => void submitByOrder()}>{t('inbox.attach')}</Button>
+          <Button disabled={busy} onClick={() => showOrder(null)}>{t('session.dialog.close')}</Button>
+          <Button variant="contained" disabled={!orderId.trim() || busy} onClick={() => { if (byOrder) void submitByOrder(byOrder) }}>{t('inbox.attach')}</Button>
         </DialogActions>
       </Dialog>
 

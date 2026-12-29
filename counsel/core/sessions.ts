@@ -23,6 +23,9 @@ export function allowedActions(status: SessionStatus): readonly SessionAction[] 
 export const NEEDS_SCHEDULE: readonly SessionAction[] = ['confirm', 'reschedule']
 export const NEEDS_REASON: readonly SessionAction[] = ['reschedule', 'unable', 'cancel']
 
+// 센터에 말을 남길 수 있는 때. 센터가 고객을 맡고 있는 동안이다(DB 함수 rpc_set_center_note 와 같다)
+export const takesCenterNote = (status: SessionStatus) => status === 'requested' || status === 'confirmed'
+
 export function actionLabel(a: SessionAction): string {
   return t(`session.action.${a}` as CopyKey)
 }

@@ -81,6 +81,18 @@ Deno.test('checkAnswers: 상담 원장 칸에 연결한 문항은 그 칸의 길
   assertEquals(checkAnswers(DEF, { ...OK_ANSWERS, c2: true, drug: 'x'.repeat(1001) }), { drug: 'too_long' })
 })
 
+Deno.test('checkAnswers: 고르는 문항도 원장 칸에 연결했으면, 고른 답과 기타 글을 이은 길이로 본다', () => {
+  const def: FormDefinition = { ...DEF, fields: [
+    { id: 'how', type: 'single', label: '상담 방식', options: ['대면'], other: true, mapsTo: 'preferred_method' },
+    { id: 'past', type: 'multi', label: '상담 경험', options: ['있음', 'x'.repeat(480)], other: true, mapsTo: 'counseling_experience' },
+    { id: 'free', type: 'single', label: '그 밖', options: ['가'], other: true },
+  ] }
+  // 원장에는 '기타: 글'로 들어간다
+  assertEquals(splitAnswers(def, { how: '글' }).standard.preferred_method, '기타: 글')
+  assertEquals(checkAnswers(def, { how: 'x'.repeat(46), past: ['있음', 'x'.repeat(480)], free: 'x'.repeat(200) }), {})
+  assertEquals(checkAnswers(def, { how: 'x'.repeat(47), past: ['있음', 'x'.repeat(480), '예전에 두 번 받아 봤어요'], free: 'x'.repeat(201) }), { how: 'too_long', past: 'too_long', free: 'too_long' })
+})
+
 Deno.test('checkAnswers: 민감정보 동의 없이 민감정보 문항에 답하면 consent_needed', () => {
   assertEquals(checkAnswers(DEF, { ...OK_ANSWERS, drug: '수면제' }), { drug: 'consent_needed' })
   assertEquals(checkAnswers(DEF, { ...OK_ANSWERS, c2: true, drug: '수면제' }), {})

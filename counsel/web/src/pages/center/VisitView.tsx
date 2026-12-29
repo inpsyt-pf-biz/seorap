@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Box, Button, Divider, Stack, Typography } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
-import { birthText, bookingWhen, changeUntil, sessionWhen, splitSchedule, testDue, visitText } from '@counsel-core/booking.ts'
+import { EXAM_DUE_DAYS, birthText, bookingWhen, changeUntil, sessionWhen, splitSchedule, testDue, visitText } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { methodLabel } from '@counsel-core/sessions.ts'
 import { guardianText } from '../../components/center/guardian'
@@ -66,7 +66,7 @@ export default function VisitView({ session: s, onChanged, onReload }: Props) {
           <Sub>{t(`visit.testStatus.${x.exam_status}` as CopyKey)}</Sub>
         </Stack>
       ))}
-      {due && <Sub sx={{ mt: 1 }}>{t('visit.testDue', { date: due })}</Sub>}
+      {due && <Sub sx={{ mt: 1 }}>{t('visit.testDue', { n: EXAM_DUE_DAYS, date: due })}</Sub>}
     </Box>
   )
   const story = (

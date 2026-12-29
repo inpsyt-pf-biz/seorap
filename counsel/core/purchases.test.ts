@@ -1,4 +1,5 @@
 import { assertEquals } from '@std/assert'
+import { LEDGER_MAX } from '../../supabase/functions/_shared/core/counselForm.ts'
 import {
   EMPTY_APPLICATION, EMPTY_PURCHASE_INPUT, PURCHASE_TYPES, SESSION_STATUSES, clientLabel, contactLabel, examDeadline, requestBlock, validatePurchaseInput,
   type ApplicationSummary,
@@ -15,6 +16,12 @@ function checkList(column: string): string[] {
 Deno.test('구매 구분·상담 상태가 DB CHECK 와 같다', () => {
   assertEquals(checkList('purchase_type'), [...PURCHASE_TYPES])
   assertEquals(checkList('status'), [...SESSION_STATUSES])
+})
+
+Deno.test('신청서 답의 길이 한도가 원장 칸과 같다', () => {
+  for (const [column, max] of Object.entries(LEDGER_MAX)) {
+    assertEquals([column, Number(new RegExp(`^  ${column} text check \\(char_length\\(${column}\\) <= (\\d+)\\)`, 'm').exec(sql)?.[1])], [column, max])
+  }
 })
 
 const app = (over: Partial<ApplicationSummary> = {}): ApplicationSummary => ({

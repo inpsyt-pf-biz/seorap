@@ -279,8 +279,10 @@ Deno.test('직접 전달: 호칭을 담으면 서랍 줄·이력에 호칭이 �
   assertEquals(shown.forwardTo, { name: '연인', phone: '' })
   const h = (await c.call('history')).body.items[0]
   assertEquals([h.action, h.toName, h.toPhone], ['direct_share', '연인', ''])
-  const { data: ev } = await adminDb().from('events').select('props').eq('name', 'direct_share').eq('voucher_id', target.voucherId).single()
+  const { data: ev } = await adminDb().from('events').select('props').eq('name', 'direct_share').eq('voucher_id', target.voucherId).order('at', { ascending: false }).limit(1).single()
   assertEquals(ev!.props, { via: 'kakao', labeled: true })
+  // 전달을 취소해 다음 시험이 이 줄을 쓸 수 있게 되돌린다
+  assertEquals((await c.call('forward/cancel', { voucherId: target.voucherId, clientRequestId: rid() })).status, 200)
 })
 
 Deno.test('직접 전달: 호칭이 20자를 넘거나 보낸 길이 모르는 값이면 422, 링크를 만들지 않는다', async () => {

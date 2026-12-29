@@ -34,7 +34,7 @@ let go: ReturnType<typeof useNavigate>
 function Where() { at = useLocation(); go = useNavigate(); return null }
 const open = async (path = '/admin/counsel/purchases', caps = ['purchase.manage', 'session.assign']) => {
   render(
-    <SessionContext value={{ state: { status: 'ready', ctx: { user_id: 'u', display_name: '이담당', caps, membership: { center_id: 'h', center_name: '인싸이트', is_headquarters: true, role: 'hq_manager' } } }, signIn: async () => true, signOut: async () => {} }}>
+    <SessionContext value={{ state: { status: 'ready', ctx: { user_id: 'u', display_name: '이담당', caps, membership: { center_id: 'h', center_name: '인싸이트', is_headquarters: true, role: 'hq_manager' } } }, signIn: async () => null, signOut: async () => {} }}>
       <MemoryRouter initialEntries={[path]}><App /><Where /></MemoryRouter>
     </SessionContext>,
   )

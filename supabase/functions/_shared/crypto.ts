@@ -8,14 +8,14 @@ function b64(bytes: Uint8Array): string {
   for (const b of bytes) s += String.fromCharCode(b)
   return btoa(s)
 }
-function unb64(s: string): Uint8Array {
+function unb64(s: string): Uint8Array<ArrayBuffer> {
   const bin = atob(s)
   const out = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
   return out
 }
 
-export function decodeKey(name: string, b64: string): Uint8Array {
+export function decodeKey(name: string, b64: string): Uint8Array<ArrayBuffer> {
   try {
     const bytes = unb64(b64.trim())
     if (bytes.length !== 32) throw new Error(`${name} must be base64 of 32 bytes`)
@@ -26,7 +26,7 @@ export function decodeKey(name: string, b64: string): Uint8Array {
   }
 }
 
-function envKey(name: string): Uint8Array {
+function envKey(name: string): Uint8Array<ArrayBuffer> {
   const v = Deno.env.get(name)
   if (!v) throw new Error(`missing env ${name}`)
   return decodeKey(name, v)
@@ -71,7 +71,7 @@ export async function decrypt(key: 'A' | 'B', payload: string): Promise<string> 
 // PIN 은 6자리라 경우의 수가 적다. 서버 비밀값(HMAC 키)을 먼저 섞어 DB 만 새어도 맞혀 볼 수 없게 하고,
 // 사람마다 다른 salt 로 PBKDF2 를 한 번 더 건다. 저장 형식 v1.salt.hash
 const PIN_ITERATIONS = 100_000
-async function pinBits(pin: string, salt: Uint8Array): Promise<Uint8Array> {
+async function pinBits(pin: string, salt: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const base = await crypto.subtle.importKey('raw', enc.encode(await hmac(`pin:${pin}`)), 'PBKDF2', false, ['deriveBits'])
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PIN_ITERATIONS }, base, 256))
 }

@@ -1,8 +1,14 @@
 import { assertEquals } from '@std/assert'
+import { DURATIONS } from './booking.ts'
 import { SESSION_STATUSES } from './purchases.ts'
-import { ACTIONS_BY_STATUS, SESSION_ACTIONS, actionLabel, allowedActions, kstLocalToIso, validateSessionAction } from './sessions.ts'
+import { ACTIONS_BY_STATUS, NEEDS_REASON, NEEDS_SCHEDULE, SESSION_ACTIONS, actionLabel, allowedActions, kstLocalToIso, validateSessionAction } from './sessions.ts'
 
-const sql = Deno.readTextFileSync(new URL('../supabase/migrations/20261229000003_session_duration.sql', import.meta.url))
+// 같은 함수를 뒤 파일에서 고쳐 만들기도 한다. 순서대로 이어 읽고 마지막에 만든 것만 본다
+const dir = new URL('../supabase/migrations/', import.meta.url)
+const files = [...Deno.readDirSync(dir)].map((e) => e.name).filter((n) => n.endsWith('.sql')).sort()
+const all = files.map((f) => Deno.readTextFileSync(new URL(f, dir))).join('\n').replaceAll('\r\n', '\n')
+const sql = [...all.matchAll(/^create (?:or replace )?function counsel_private\._change_session\([\s\S]*?^\$\$;/gm)].at(-1)![0]
+const listed = (rule: RegExp) => [...rule.exec(sql)![1].matchAll(/'(\w+)'/g)].map((x) => x[1]).sort()
 
 // DB 함수의 분기 "p_action = 'x' and s.status in (...)" 를 읽어 화면 규칙과 맞춰 본다
 function dbRules(): Record<string, string[]> {
@@ -22,6 +28,14 @@ Deno.test('상태마다 할 수 있는 일이 DB 함수와 같다', () => {
   }
   assertEquals(allowedActions('completed'), [])
   assertEquals(actionLabel('confirm'), '예약 확정')
+})
+
+Deno.test('일시와 사유가 필요한 일, 사유와 상담 길이의 한도가 DB 함수와 같다', () => {
+  assertEquals(listed(/v_schedule boolean := p_action in \(([^)]*)\)/), [...NEEDS_SCHEDULE].sort())
+  assertEquals(listed(/p_action in \(([^)]*)\) and v_reason is null/), [...NEEDS_REASON].sort())
+  assertEquals(/char_length\(v_reason\) > (\d+)/.exec(sql)![1], '500')
+  const [, min, max, step] = /p_duration_min not between (\d+) and (\d+) or p_duration_min % (\d+) <> 0/.exec(sql)!.map(Number)
+  assertEquals(DURATIONS, Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step))
 })
 
 Deno.test('입력 검사: 예약 일시·사유가 필요한 일', () => {

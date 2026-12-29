@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { CopyKey } from '@counsel-core/copy.ko.ts'
 
 export type Membership = { center_id: string; center_name: string; is_headquarters: boolean; role: string }
 export type MyContext = { user_id: string; display_name: string | null; membership: Membership | null; caps: string[] }
@@ -12,8 +13,15 @@ export type SessionState =
 
 export type SessionValue = {
   state: SessionState
-  signIn: (email: string, password: string) => Promise<boolean>
+  // 들어가지 못했으면 그 까닭의 문구, 들어갔으면 null
+  signIn: (email: string, password: string) => Promise<CopyKey | null>
   signOut: () => Promise<void>
+}
+
+// 로그인이 거절된 것(4xx)과 서버에 닿지 못한 것을 가른다. 연결이 끊기면 supabase-js 는 상태 번호 0 을 준다
+export function signInProblem(status: number | undefined): CopyKey {
+  if (status === 429) return 'auth.tooMany'
+  return status && status >= 400 && status < 500 ? 'auth.failed' : 'auth.offline'
 }
 
 export const SessionContext = createContext<SessionValue | null>(null)

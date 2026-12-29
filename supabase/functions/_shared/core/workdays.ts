@@ -20,6 +20,7 @@ export function addWorkdays(day: string, n: number): string | null {
   return d
 }
 
-// 신청서에서 고객에게 약속한 연락 기한: 영업일 기준 7일 이내
+// 신청한 고객에게 약속한 연락 기한(영업일). 화면의 문구도 이 숫자를 쓴다.
+// 신청서 안내문에도 같은 숫자가 적혀 있다. 그 글은 DB에 있으므로 바꿀 때 어드민의 신청서에서 함께 고친다
 export const CONTACT_WORKDAYS = 7
 export const contactDue = (submittedAt: string): string | null => addWorkdays(formatKstDate(submittedAt), CONTACT_WORKDAYS)

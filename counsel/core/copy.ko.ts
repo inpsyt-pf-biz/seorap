@@ -12,6 +12,8 @@ export const copy = {
   'auth.password': '비밀번호',
   'auth.submit': '로그인',
   'auth.failed': '이메일 또는 비밀번호가 맞지 않아요',
+  'auth.offline': '연결이 되지 않아 로그인하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요',
+  'auth.tooMany': '로그인을 여러 번 시도해서 잠시 막혔어요. 몇 분 뒤에 다시 시도해 주세요',
   'auth.logout': '로그아웃',
   'auth.devAccounts': '개발용 계정으로 들어가기',
 
@@ -885,6 +887,10 @@ export const copy = {
   'booking.done': '예약을 확정했어요. 인싸이트에도 바로 공유됐어요',
   'booking.reload': '새로 불러오기',
   'booking.stale': '그사이 이 상담의 내용이 바뀌었어요. 새로 불러온 뒤 다시 확인해 주세요',
+  'booking.reloadFailed': '새로 불러오지 못했어요. 잠시 후 다시 눌러 주세요',
+  // 창을 연 채 새로 불러온 뒤. now 는 지금 상태, 센터, 일시
+  'session.reloaded': '새로 불러왔어요. 지금 상태를 확인하고 다시 저장해 주세요: {now}',
+  'session.reloadedNo': '새로 불러왔는데, 이제는 할 수 없는 일이에요. 적은 글이 필요하면 복사해 두세요. 지금 상태: {now}',
   'booking.doneNoReload': '예약은 확정됐어요. 내용을 불러오지 못했으니 새로 불러와 주세요',
   'visit.shared': '{method}, 인싸이트에 공유했어요',
   'visit.client': '고객',
@@ -900,7 +906,7 @@ export const copy = {
   'visit.testStatus.unused': '시작 전',
   'visit.testStatus.in_progress': '하는 중',
   'visit.testStatus.completed': '마침',
-  'visit.testDue': '상담 3일 전인 {date}까지 마치면 돼요',
+  'visit.testDue': '상담 {n}일 전인 {date}까지 마치면 돼요',
   'visit.told': '고객에게 안내된 내용',
   'visit.place': '오실 곳',
   'visit.changeUntil': '날짜를 바꿀 수 있는 때',

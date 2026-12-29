@@ -83,8 +83,10 @@ export function bookingWhen(iso: string): string {
 // 30 → '30분', 90 → '1시간 30분'
 export const durationText = (min: number) => [min >= 60 && `${Math.floor(min / 60)}시간`, min % 60 && `${min % 60}분`].filter(Boolean).join(' ')
 
-// 검사 완료 권장일: 상담일(한국 날짜) 3일 전. 상담사가 결과를 보고 해석을 준비할 시간 (시나리오 목표 D-3)
-const dueDay = (iso: string) => addDays(formatKstDate(iso), -3)
+// 검사 완료 권장일: 상담일(한국 날짜)의 이 날수 전. 상담사가 결과를 보고 해석을 준비할 시간 (시나리오 목표 D-3).
+// 고객, 센터, 인싸이트 화면의 날짜와 문구가 모두 이 숫자를 쓴다
+export const EXAM_DUE_DAYS = 3
+const dueDay = (iso: string) => addDays(formatKstDate(iso), -EXAM_DUE_DAYS)
 export const testDueDay = (iso: string): string => dayLabel(dueDay(iso))
 // 이미 지났으면 null
 export const testDue = (iso: string, now: Date): string | null =>

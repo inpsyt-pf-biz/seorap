@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { CounselError } from '@counsel-core/errors.ts'
 import type { InboxItem } from '@counsel-core/inbox.ts'
 import type { PurchaseRow } from '@counsel-core/purchases.ts'
-import { createFromInbox, listInbox, listPurchases } from '../../../lib/api'
+import { attachInbox, createFromInbox, findPurchaseByOrderId, listInbox, listPurchases } from '../../../lib/api'
 import InboxPage from './InboxPage'
 
 vi.mock('../../../lib/api', async () => ({
@@ -63,5 +64,42 @@ describe('신청서 대기함: 두 번 신청한 고객', () => {
     fireEvent.click(create())
     await waitFor(() => expect(createFromInbox).toHaveBeenCalledWith(['i2']))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('신청서 대기함: 상품주문번호로 붙이기', () => {
+  const openByOrder = async () => {
+    fireEvent.click(within(screen.getByText('박예시').closest('tr')!).getByRole('button', { name: '상품주문번호로 찾기' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: '2026122900000001' } })
+    return { dialog, send: dialog.getByRole<HTMLButtonElement>('button', { name: '붙이기' }) }
+  }
+  it('찾는 동안에는 다시 누를 수 없고, 찾지 못한 까닭을 창 안에서 알린다', async () => {
+    const { dialog, send } = await openByOrder()
+    let fail = (_: Error) => {}
+    vi.mocked(findPurchaseByOrderId).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    fireEvent.click(send)
+    await waitFor(() => expect(send.disabled).toBe(true))
+    fail(new CounselError('generic', null))
+    expect(await dialog.findByText('잠시 문제가 생겼어요. 잠시 후 다시 시도해 주세요')).toBeTruthy()
+    expect(send.disabled).toBe(false)
+    vi.mocked(findPurchaseByOrderId).mockResolvedValueOnce(null)
+    fireEvent.click(send)
+    await waitFor(() => expect(dialog.queryByText(/잠시 문제가 생겼어요/)).toBeNull())
+    expect(await dialog.findByRole('alert')).toBeTruthy()
+    expect(attachInbox).not.toHaveBeenCalled()
+    expect(listInbox).toHaveBeenCalledTimes(1)
+  })
+  it('붙이면 창이 닫히고, 붙이지 못하면 적은 번호를 남긴 채 창 안에서 알린다', async () => {
+    const { dialog, send } = await openByOrder()
+    vi.mocked(findPurchaseByOrderId).mockResolvedValue('p1')
+    vi.mocked(attachInbox).mockRejectedValueOnce(new CounselError('generic', null))
+    fireEvent.click(send)
+    expect(await dialog.findByText('잠시 문제가 생겼어요. 잠시 후 다시 시도해 주세요')).toBeTruthy()
+    expect(dialog.getByRole<HTMLInputElement>('textbox').value).toBe('2026122900000001')
+    fireEvent.click(send)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(attachInbox).toHaveBeenLastCalledWith('i2', 'p1')
+    expect(listInbox).toHaveBeenCalledTimes(2)
   })
 })

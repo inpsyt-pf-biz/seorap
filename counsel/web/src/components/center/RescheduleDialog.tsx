@@ -1,12 +1,13 @@
 import { useEffect, useId, useState } from 'react'
-import { Alert, Box, Button, Dialog, DialogContent, Divider, IconButton, Stack, Typography } from '@mui/material'
+import { Box, Button, Dialog, DialogContent, Divider, IconButton, Stack, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import { bookingWarnings, changeUntil, maxDuration, testDue, tidyWhen, visitText } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
-import { errorText, isStale, toCounselError, type CounselError } from '@counsel-core/errors.ts'
+import { isStale, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { rescheduleCenterSession, type CenterBookedDetail } from '../../lib/api'
 import { usePlan } from '../../pages/center/usePlan'
 import { tokens } from '../../theme/admin'
+import SaveError from '../SaveError'
 import { LengthChoice, MethodChoice, ReasonChoice } from './choices'
 import DayTimePicker from './DayTimePicker'
 import { SayBox, WarnBox } from './notes'
@@ -87,7 +88,6 @@ export default function RescheduleDialog({ session, onClose, onDone, onReload }:
   // 알려 줄 일은 고르는 곳 가까이에 둔다. PC 는 바꿀 일정 바로 아래, 휴대폰은 저장 단추 가까이
   const warn = <WarnBox id={warnId} items={warnings} />
   const ending = <><SayBox items={say} /><Sub>{t('change.after')}</Sub></>
-  const alert = error && <Alert severity="error" action={stale ? <Button size="small" color="inherit" onClick={onReload}>{t('booking.reload')}</Button> : undefined}>{stale ? t('booking.stale') : errorText(error)}</Alert>
   const save = <Button variant="contained" fullWidth={phone} disabled={!next || !method || !why || busy || stale} aria-describedby={warnings.length ? warnId : undefined} onClick={() => void submit()} sx={{ height: { xs: 52, md: 44 } }}>{t('change.submit')}</Button>
 
   return (
@@ -114,7 +114,7 @@ export default function RescheduleDialog({ session, onClose, onDone, onReload }:
       </DialogContent>
       {/* 저장하지 못한 까닭은 단추 바로 위에 둔다. 내용 안에 두면 아래로 내려가 있을 때 보이지 않는다 */}
       <Box sx={{ px: { xs: 2, md: 3 }, pt: 1.5, pb: 'calc(12px + env(safe-area-inset-bottom))', flexShrink: 0, borderTop: `1px solid ${tokens.surface[200]}` }}>
-        {alert && <Box sx={{ mb: 1.5 }}>{alert}</Box>}
+        <SaveError error={error} onReload={onReload} sx={{ mb: 1.5 }} />
         <Stack direction="row" sx={{ gap: 1, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {missing && <Sub sx={{ mr: { md: 1 }, width: { xs: '100%', md: 'auto' } }}>{missing}</Sub>}
           {!phone && <Button onClick={onClose} disabled={busy}>{t('session.dialog.close')}</Button>}

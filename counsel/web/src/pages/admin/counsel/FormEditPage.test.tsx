@@ -21,7 +21,7 @@ const ready = {
 async function open(field: FormField) {
   vi.mocked(getFormTemplate).mockResolvedValue({ id: 'f', name: '신청서', draft: { intro: '', fields: [field] }, published_version: null, version: 1 })
   render(
-    <SessionContext value={{ state: ready, signIn: async () => true, signOut: async () => {} }}>
+    <SessionContext value={{ state: ready, signIn: async () => null, signOut: async () => {} }}>
       <MemoryRouter initialEntries={['/f']}><Routes><Route path="/:id" element={<FormEditPage />} /></Routes></MemoryRouter>
     </SessionContext>,
   )

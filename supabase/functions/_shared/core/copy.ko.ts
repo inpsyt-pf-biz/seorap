@@ -141,7 +141,7 @@ export const copy = {
   // 신청서를 낸 뒤. 신청한 날부터 영업일 7일째까지 연락하기로 한 약속이라 날짜로 보인다
   'counsel.card.received': '상담 신청서를 잘 받았어요',
   'counsel.card.callBy': '{due}까지\n상담센터에서 전화드려요',
-  'counsel.card.callWithin': '영업일 7일 안에\n상담센터에서 전화드려요',
+  'counsel.card.callWithin': '영업일 {n}일 안에\n상담센터에서 전화드려요',
   'counsel.card.callSoon': '상담센터에서 곧 전화드려요',
   'counsel.card.pickUp': '처음 보는 번호일 수 있으니 꼭 받아 주세요',
   'counsel.card.wish': '희망 상담일',
@@ -172,7 +172,7 @@ export const copy = {
   'counsel.reauth': '개인정보 보호를 위해 다시 인증해 주세요. 받은 알림톡의 링크를 다시 눌러 주세요',
   'counsel.inLedger': '이미 접수된 신청서가 있어요. 문의해 주세요',
   'counsel.done.title': '상담 신청서를 제출했어요',
-  'counsel.done.body': '영업일 7일 안에 상담센터에서 전화드려요',
+  'counsel.done.body': '영업일 {n}일 안에 상담센터에서 전화드려요',
   'form.required': '필수',
   'form.optional': '선택',
   'form.agree': '동의합니다',

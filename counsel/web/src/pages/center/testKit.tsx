@@ -33,7 +33,7 @@ export const ctx = (hq: boolean): MyContext => ({
 })
 const Address = () => { const at = useLocation(); return <output>{at.pathname + at.search}</output> }
 export const app = (path: string, state: SessionState) => (
-  <SessionContext value={{ state, signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={[path]}><App /><Address /></MemoryRouter></SessionContext>
+  <SessionContext value={{ state, signIn: async () => null, signOut: async () => {} }}><MemoryRouter initialEntries={[path]}><App /><Address /></MemoryRouter></SessionContext>
 )
 export const ready = (hq: boolean): SessionState => ({ status: 'ready', ctx: ctx(hq) })
 export const open = (path: string, state: SessionState = ready(false)) => render(app(path, state))

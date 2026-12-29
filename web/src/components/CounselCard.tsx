@@ -6,7 +6,7 @@ import { bookingWhen, changeUntil, durationText, testDue } from '@core/counselBo
 import { dayLabel } from '@core/counselForm.ts'
 import type { TestsLeft } from '@core/lineStatus.ts'
 import { formatKstDate } from '@core/time.ts'
-import { contactDue } from '@core/workdays.ts'
+import { CONTACT_WORKDAYS, contactDue } from '@core/workdays.ts'
 import { tokens } from '../theme/seorap'
 
 type Counsel = BoxResponse['counsel'][number]
@@ -38,7 +38,7 @@ function Waiting({ c, now }: { c: Counsel; now: Date }) {
     <Stack spacing={1.25}>
       <Box>
         <Muted>{t('counsel.card.received')}</Muted>
-        <Heading size={20}>{due && !late ? t('counsel.card.callBy', { due: dayLabel(due) }) : t(late ? 'counsel.card.callSoon' : 'counsel.card.callWithin')}</Heading>
+        <Heading size={20}>{due && !late ? t('counsel.card.callBy', { due: dayLabel(due) }) : late ? t('counsel.card.callSoon') : t('counsel.card.callWithin', { n: CONTACT_WORKDAYS })}</Heading>
       </Box>
       <Muted>{t('counsel.card.pickUp')}</Muted>
       {mine && (mine.wish || mine.times || mine.call) && (

@@ -35,17 +35,28 @@ function SessionLoader({ id }: { id: string }) {
   const [round, setRound] = useState(0)
 
   const seen = useRef(false)
+  // 겹쳐 읽었을 때, 이미 보인 것보다 먼저 시작한 읽기가 늦게 오면 버린다
+  const turn = useRef(0)
+  const shown = useRef(0)
 
   // quiet: 창을 보다 돌아와서 읽는 것. 고르던 시간은 그대로 두고, 연결이 잠깐 끊긴 것이면 보던 화면도 그대로 둔다
   const load = useCallback(async (quiet = false) => {
+    const mine = ++turn.current
     try {
-      setDetail(await getCenterSession(id))
+      const next = await getCenterSession(id)
+      if (mine < shown.current) return true
+      shown.current = mine
+      setDetail(next)
       setError(null)
       seen.current = true
       return true
     } catch (e) {
+      if (mine < shown.current) return true
       const err = toCounselError(e)
-      if (!quiet || !seen.current || err.code === 'NOT_FOUND') setError(err)
+      if (!quiet || !seen.current || err.code === 'NOT_FOUND') {
+        shown.current = mine
+        setError(err)
+      }
       return false
     }
   }, [id])

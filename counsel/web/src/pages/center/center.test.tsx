@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { CounselError } from '@counsel-core/errors.ts'
 import { getCenterHome, getCenterSession, type CenterDetail } from '../../lib/api'
 import { request, booked, home, wished, confirmed, ctx, app, ready, open, address, comeBack, setupCenterApp } from './testKit'
@@ -112,6 +112,38 @@ describe('확정된 상담', () => {
     vi.mocked(getCenterSession).mockResolvedValue({ ...confirmed, scheduled_at: '2027-01-08T19:00:00+09:00' } as CenterDetail)
     comeBack()
     expect(await screen.findByText('1월 8일(금) 오후 7시~8시 (1시간)')).toBeTruthy()
+  })
+})
+
+describe('겹쳐 읽을 때', () => {
+  // 먼저 시작한 읽기를 붙들어 두었다가, 나중에 시작한 읽기가 끝난 뒤에 도착시킨다
+  const late = () => {
+    let arrive = (_: never) => {}
+    const held = new Promise<never>((r) => { arrive = r as typeof arrive })
+    return { held, arrive: (v: unknown) => act(async () => { arrive(v as never) }) }
+  }
+  it('늦게 온 옛 목록이 새 목록을 덮지 않는다', async () => {
+    open('/center')
+    await screen.findByText('12월 29일(화), 전화할 고객이 1명 있어요')
+    const { held, arrive } = late()
+    vi.mocked(getCenterHome).mockReturnValueOnce(held).mockResolvedValue(home({ sessions: [booked] }))
+    comeBack()
+    comeBack()
+    await screen.findByText('12월 29일(화), 지금 전화할 고객은 없어요')
+    await arrive(home())
+    expect(screen.getByText('12월 29일(화), 지금 전화할 고객은 없어요')).toBeTruthy()
+  })
+  it('늦게 온 옛 상담이 바뀐 상담을 덮지 않는다', async () => {
+    vi.mocked(getCenterSession).mockResolvedValue(confirmed)
+    open('/center/sessions/r1')
+    await screen.findByText('1월 6일(수) 오후 7시~8시 (1시간)')
+    const { held, arrive } = late()
+    vi.mocked(getCenterSession).mockReturnValueOnce(held).mockResolvedValue({ ...confirmed, scheduled_at: '2027-01-08T19:00:00+09:00' } as CenterDetail)
+    comeBack()
+    comeBack()
+    await screen.findByText('1월 8일(금) 오후 7시~8시 (1시간)')
+    await arrive(confirmed)
+    expect(screen.getByText('1월 8일(금) 오후 7시~8시 (1시간)')).toBeTruthy()
   })
 })
 

@@ -45,7 +45,7 @@ let at: ReturnType<typeof useLocation>
 function Go() { go = useNavigate(); at = useLocation(); return null }
 const open = async (d: PurchaseDetail, caps = ALL, search = '') => {
   vi.mocked(getPurchaseDetail).mockResolvedValue(d)
-  render(<SessionContext value={{ state: state(caps), signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={[`/admin/counsel/purchases/p1${search}`]}><App /><Go /></MemoryRouter></SessionContext>)
+  render(<SessionContext value={{ state: state(caps), signIn: async () => null, signOut: async () => {} }}><MemoryRouter initialEntries={[`/admin/counsel/purchases/p1${search}`]}><App /><Go /></MemoryRouter></SessionContext>)
   await screen.findByRole('heading', { level: 1 })
 }
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -181,6 +181,24 @@ describe('요청한 뒤', () => {
     fireEvent(document, new Event('visibilitychange'))
     expect(getPurchaseDetail).toHaveBeenCalledTimes(2)
   })
+  it('그사이 센터가 바뀌어 말을 남기지 못했으면, 새로 불러와 바뀐 센터를 확인하고 적던 글을 그대로 남긴다', async () => {
+    await open(detail())
+    fireEvent.click(button('고치기'))
+    fireEvent.change(await screen.findByLabelText('센터에 남길 말'), { target: { value: '주차 안내도 부탁드려요' } })
+    vi.mocked(setCenterNote).mockRejectedValueOnce(new CounselError('VERSION_CONFLICT', null))
+    fireEvent.click(button('남기기'))
+    expect(await screen.findByText(/^그사이 이 상담의 내용이 바뀌었어요/)).toBeTruthy()
+    expect(button('남기기').disabled).toBe(true)
+    // 새로 불러오지 못하면 창 안에서 알리고, 다시 누를 수 있다
+    vi.mocked(getPurchaseDetail).mockRejectedValueOnce(new CounselError('generic', null))
+    fireEvent.click(button('새로 불러오기'))
+    expect(await screen.findByText('새로 불러오지 못했어요. 잠시 후 다시 눌러 주세요')).toBeTruthy()
+    vi.mocked(getPurchaseDetail).mockResolvedValue(detail({ sessions: [session({ center_id: 'b', version: 4 })], events: [ev('reassigned', { to_center: 'b', to_status: 'requested' }), sent] }))
+    fireEvent.click(button('새로 불러오기'))
+    expect(await screen.findByText('새로 불러왔어요. 지금 상태를 확인하고 다시 저장해 주세요: 예약 요청, 온담')).toBeTruthy()
+    fireEvent.click(button('남기기'))
+    await waitFor(() => expect(setCenterNote).toHaveBeenLastCalledWith('s1', 'b', '주차 안내도 부탁드려요'))
+  })
   it('저장은 됐는데 다시 읽지 못하면 그 사실을 알린다', async () => {
     await open(detail())
     fireEvent.click(button('고치기'))
@@ -205,6 +223,36 @@ describe('확정된 상담', () => {
     expect(screen.getByText('센터가 예약을 확정했어요(1월 6일(수) 오후 7시~9시 (2시간), 대면)')).toBeTruthy()
     fireEvent.click(button('더 보기'))
     expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toHaveLength(3)
+  })
+  const change = async () => {
+    fireEvent.click(button('예약 변경'))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText(/사유/), { target: { value: '고객 사정' } })
+    vi.mocked(updateSession).mockRejectedValueOnce(new CounselError('VERSION_CONFLICT', null))
+    fireEvent.click(dialog.getByRole('button', { name: '예약 변경' }))
+    await dialog.findByText(/^그사이 이 상담의 내용이 바뀌었어요/)
+    return dialog
+  }
+  it('그사이 센터가 일정을 바꿨으면, 새로 불러와도 적던 사유가 남고 손대지 않은 일시는 새 일정을 따른다', async () => {
+    await open(booked('2027-01-06T10:00:00Z'))
+    const dialog = await change()
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: '예약 변경' }).disabled).toBe(true)
+    const next = booked('2027-01-08T10:00:00Z')
+    vi.mocked(getPurchaseDetail).mockResolvedValue({ ...next, sessions: [{ ...next.sessions[0], version: 4 }] })
+    fireEvent.click(dialog.getByRole('button', { name: '새로 불러오기' }))
+    expect(plain((await dialog.findByText(/^새로 불러왔어요/)))).toContain('예약 확정, 마음숲, 1월 8일(금) 오후 7시~9시 (2시간), 대면')
+    expect(dialog.getByLabelText<HTMLInputElement>('예약 일시').value).toBe('2027-01-08T19:00')
+    fireEvent.click(dialog.getByRole('button', { name: '예약 변경' }))
+    await waitFor(() => expect(updateSession).toHaveBeenLastCalledWith('s1', 4, 'reschedule', '2027-01-08T19:00:00+09:00', 120, 'offline', '고객 사정'))
+  })
+  it('새로 불러왔더니 할 수 없는 일이 됐으면 저장을 막고, 적은 글은 남겨 둔다', async () => {
+    await open(booked('2027-01-06T10:00:00Z'))
+    const dialog = await change()
+    vi.mocked(getPurchaseDetail).mockResolvedValue(detail({ sessions: [session({ status: 'cancelled', version: 4 })] }))
+    fireEvent.click(dialog.getByRole('button', { name: '새로 불러오기' }))
+    expect(await dialog.findByText(/^새로 불러왔는데, 이제는 할 수 없는 일이에요/)).toBeTruthy()
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: '예약 변경' }).disabled).toBe(true)
+    expect(dialog.getByLabelText<HTMLTextAreaElement>(/사유/).value).toBe('고객 사정')
   })
   it('센터가 정한 일정을 열면 본 것으로 남기고, 이미 봤거나 인싸이트가 정한 것이면 남기지 않는다', async () => {
     const d = booked('2027-01-06T10:00:00Z')

@@ -94,7 +94,8 @@ Deno.test('상담: 제출해도 검사는 잠겨 있고 카드는 연락 대기,
   const { data } = await adminDb().from('counsel_submissions').select('template_version, unlocked_at').eq('order_id', orderId)
   assertEquals(data, [{ template_version: 1, unlocked_at: null }])
   // 서랍 DB 에는 답 원문이 남지 않는다
-  const { data: ev } = await adminDb().from('events').select('*').order('created_at', { ascending: false }).limit(20)
+  const { data: ev } = await adminDb().from('events').select('*').order('at', { ascending: false }).limit(20)
+  assert(ev?.length)
   assert(!JSON.stringify(ev).includes('홍길동') && !JSON.stringify(data).includes('홍길동'))
   // 이미 낸 주문은 신청서를 다시 열지 않는다
   const reopen = await c.call('counsel/form', { orderId })

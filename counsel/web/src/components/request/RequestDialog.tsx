@@ -3,11 +3,12 @@ import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogT
 import LockIcon from '@mui/icons-material/LockOutlined'
 import { locationLabel, modesLabel, type Center } from '@counsel-core/centers.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
-import { errorText, toCounselError } from '@counsel-core/errors.ts'
+import { CounselError, isStale, toCounselError } from '@counsel-core/errors.ts'
 import { requestBlockText } from '@counsel-core/purchases.ts'
 import { CENTER_SEES_LATER, byNearness, centerSees, nearness } from '@counsel-core/request.ts'
 import { assignSessions, type SessionDetail } from '../../lib/api'
 import { tokens } from '../../theme/admin'
+import SaveError from '../SaveError'
 
 function SeesBox({ title, rows, later }: { title: CopyKey; rows: string[]; later?: boolean }) {
   return (
@@ -42,9 +43,9 @@ export default function RequestDialog({ session: s, sentBack, guardian, centers,
   const [centerId, setCenterId] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  // 창을 연 사이 센터가 확정하는 등 상담이 바뀌어 보내지 못했다
-  const [stale, setStale] = useState(false)
+  const [error, setError] = useState<CounselError | null>(null)
+  // 신청서가 없는 등 이 건을 아예 요청할 수 없는 까닭
+  const [blocked, setBlocked] = useState<string | null>(null)
   const changing = s.status === 'requested'
   const current = centers.find((c) => c.id === s.center_id)
   // 지금 요청한 센터는 고를 수 없다. 맡기 어렵다고 한 센터는 다시 고를 수 있지만 맨 아래에 둔다
@@ -57,17 +58,19 @@ export default function RequestDialog({ session: s, sentBack, guardian, centers,
     if (!picked) return
     setBusy(true)
     setError(null)
+    setBlocked(null)
     try {
       const r = await assignSessions([s.id], picked.id, note)
-      if (r.assigned === 0) {
-        if (r.blocked[0]) setError(requestBlockText(r.blocked[0].reason))
-        else setStale(true)
+      if (r.blocked[0]) {
+        setBlocked(requestBlockText(r.blocked[0].reason))
         setBusy(false)
         return
       }
+      // 창을 연 사이 센터가 확정하는 등 상담이 바뀌어 보내지 못했다
+      if (r.assigned === 0) throw new CounselError('VERSION_CONFLICT')
       await onDone(t('request.sent', { center: picked.name }))
     } catch (e) {
-      setError(errorText(toCounselError(e)))
+      setError(toCounselError(e))
       setBusy(false)
     }
   }
@@ -117,10 +120,11 @@ export default function RequestDialog({ session: s, sentBack, guardian, centers,
           <TextField label={t('request.noteOptional')} helperText={t('request.noteHelp')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
         </Stack>
       </DialogContent>
-      {(error || stale) && <Alert severity="error" sx={{ mx: 3, flexShrink: 0 }} action={stale ? <Button size="small" color="inherit" onClick={onReload}>{t('booking.reload')}</Button> : undefined}>{stale ? t('booking.stale') : error}</Alert>}
+      {blocked && <Alert severity="error" sx={{ mx: 3, flexShrink: 0 }}>{blocked}</Alert>}
+      <SaveError error={error} onReload={onReload} sx={{ mx: 3, flexShrink: 0 }} />
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{t('session.dialog.close')}</Button>
-        <Button variant="contained" onClick={() => void submit()} disabled={!picked || busy || stale}>{picked ? t('request.submit', { center: picked.name }) : t('request.submitNone')}</Button>
+        <Button variant="contained" onClick={() => void submit()} disabled={!picked || busy || isStale(error)}>{picked ? t('request.submit', { center: picked.name }) : t('request.submitNone')}</Button>
       </DialogActions>
     </Dialog>
   )

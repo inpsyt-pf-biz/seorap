@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { AppBar, Box, Button, Link, List, ListItemButton, ListItemText, Stack, Toolbar, Typography } from '@mui/material'
 import ChecklistIcon from '@mui/icons-material/Checklist'
@@ -30,12 +30,17 @@ export default function CenterShell() {
   const [toast, setToast] = useState<{ message: string; key: number } | null>(null)
   const notify = useCallback((message: string) => setToast({ message, key: Date.now() }), [])
 
+  // 겹쳐 읽으면 마지막에 시작한 것만 쓴다. 늦게 온 옛 목록이 방금 확정하거나 돌려보낸 고객을 되살리지 않게
+  const turn = useRef(0)
   const reload = useCallback(async () => {
+    const mine = ++turn.current
     try {
-      setHome(await getCenterHome())
+      const next = await getCenterHome()
+      if (mine !== turn.current) return
+      setHome(next)
       setError(null)
     } catch (e) {
-      setError(toCounselError(e))
+      if (mine === turn.current) setError(toCounselError(e))
     }
   }, [])
   useReadOnReturn(reload)

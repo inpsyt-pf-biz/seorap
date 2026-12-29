@@ -5,6 +5,7 @@ import type { CounselFormResponse } from '@core/apiTypes.ts'
 import { type AnswerProblem, type Answers, type FormDefinition, checkAnswers, fitAnswers, takesAnswer } from '@core/counselForm.ts'
 import { t } from '@core/copy.ko.ts'
 import { formatKstDate } from '@core/time.ts'
+import { CONTACT_WORKDAYS } from '@core/workdays.ts'
 import CounselSteps from '../components/CounselSteps'
 import Wordmark from '../components/Wordmark'
 import { api, ApiError } from '../lib/api'
@@ -122,7 +123,7 @@ export default function CounselPage() {
         {view === 'done' ? (
           <Stack spacing={2}>
             <Typography variant="h5">{t('counsel.done.title')}</Typography>
-            <Typography variant="body1" color="text.secondary">{t('counsel.done.body')}</Typography>
+            <Typography variant="body1" color="text.secondary">{t('counsel.done.body', { n: CONTACT_WORKDAYS })}</Typography>
             <Button variant="contained" size="large" onClick={() => navigate('/box', { replace: true })}>{t('counsel.back')}</Button>
           </Stack>
         ) : (

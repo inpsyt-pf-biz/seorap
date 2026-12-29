@@ -77,8 +77,8 @@ export type Answers = Record<string, unknown>
 
 export const LIMITS = { short: 200, long: 2000 }
 // 상담 원장의 칸이 문항보다 짧은 것. 넘으면 원장이 신청을 통째로 거부하고 그 내용을 DB 로그에 남기므로 여기서 먼저 알린다
-const LEDGER_MAX: Partial<Record<StandardField, number>> = {
-  client_name: 50, client_birth: 30, residence: 100, preferred_method: 50, preferred_schedule: 500, counseling_experience: 500, medication_diagnosis: 1000,
+export const LEDGER_MAX: Record<StandardField, number> = {
+  client_name: 50, client_birth: 30, residence: 100, reason: 2000, preferred_method: 50, preferred_schedule: 500, counseling_experience: 500, expectation: 2000, medication_diagnosis: 1000,
 }
 const INPUT_TYPES: FieldType[] = ['consent', 'short', 'long', 'single', 'multi', 'date', 'availability']
 export const takesAnswer = (f: FormField) => INPUT_TYPES.includes(f.type)
@@ -149,20 +149,21 @@ function isEmpty(f: FormField, v: unknown): boolean {
 const cellsOf = (cfg: AvailabilityConfig) => new Set(cfg.days.flatMap((d) => cfg.slots.map((s) => `${d.id}|${s.id}`)))
 
 function checkOne(f: FormField, v: unknown, today?: string): AnswerProblem | null {
+  const max = f.mapsTo ? LEDGER_MAX[f.mapsTo] : Infinity
   switch (f.type) {
     case 'consent': return typeof v === 'boolean' ? null : 'format'
     case 'short': case 'long':
       if (typeof v !== 'string') return 'format'
-      return v.trim().length > Math.min(LIMITS[f.type], (f.mapsTo && LEDGER_MAX[f.mapsTo]) ?? Infinity) ? 'too_long' : null
+      return v.trim().length > Math.min(LIMITS[f.type], max) ? 'too_long' : null
     case 'date': return typeof v === 'string' && isDate(v.trim()) ? null : 'format'
     case 'single': case 'multi': {
       const list = f.type === 'single' ? [v] : v
       if (!Array.isArray(list) || !list.every((x) => typeof x === 'string')) return f.type === 'single' ? 'option' : 'format'
       const outside = (list as string[]).filter((x) => !(f.options ?? []).includes(x))
-      if (outside.length === 0) return null
       // 기타 글: 기타를 받는 문항에서 하나만, 비어 있지 않게
-      if (!f.other || outside.length > 1 || !outside[0].trim()) return 'option'
-      return outside[0].trim().length > LIMITS.short ? 'too_long' : null
+      if (outside.length && (!f.other || outside.length > 1 || !outside[0].trim())) return 'option'
+      // 원장에는 고른 답과 기타 글이 한 줄로 이어져 들어간다
+      return (outside[0]?.trim().length ?? 0) > LIMITS.short || answerText(f, v).length > max ? 'too_long' : null
     }
     case 'availability': {
       const a = v as AvailabilityAnswer

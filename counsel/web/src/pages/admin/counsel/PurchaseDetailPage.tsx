@@ -8,11 +8,11 @@ import { leadSession, orderTodo } from '@counsel-core/board.ts'
 import type { Center } from '@counsel-core/centers.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { dayDiff } from '@counsel-core/dateRange.ts'
-import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
+import { CounselError, errorText, toCounselError } from '@counsel-core/errors.ts'
 import { orderStatusText, orderTone } from '@counsel-core/naverOrder.ts'
 import { APPLICATION_NUDGE_DAYS, PURCHASE_TYPES, purchaseTypeLabel, requestBlock, sessionStatusLabel, type ApplicationSummary, type PurchaseType } from '@counsel-core/purchases.ts'
 import { bookingSteps, isFresh, isOver, requestDue, requestState, wishText } from '@counsel-core/request.ts'
-import { allowedActions, type SessionAction } from '@counsel-core/sessions.ts'
+import { allowedActions, takesCenterNote, type SessionAction } from '@counsel-core/sessions.ts'
 import ExamDeadline from '../../../components/ExamDeadline'
 import ExamsTab from '../../../components/ExamsTab'
 import NotesPanel from '../../../components/NotesPanel'
@@ -73,12 +73,13 @@ export default function PurchaseDetailPage() {
   const load = useCallback(async () => {
     const mine = ++turn.current
     const read = await Promise.all([getPurchaseDetail(id), listCenters()]).catch((e: unknown) => { if (mine === turn.current) throw e })
-    if (!read || mine !== turn.current) return
+    if (!read || mine !== turn.current) return null
     const [d, c] = read
     setDetail(d)
     setCenters(c)
     setBehind(null)
     setLead((p) => (d.sessions.some((x) => x.id === p) ? p : leadSession(asRow(d), new Date())?.id ?? null))
+    return d
   }, [id])
   const reread = useCallback(() => load().catch((e: unknown) => { setBehind((b) => b ?? 'read'); setError(toCounselError(e)) }), [load])
   useEffect(() => { load().catch((e: unknown) => setError(toCounselError(e))) }, [load])
@@ -101,6 +102,14 @@ export default function PurchaseDetailPage() {
   // 저장하고 나면 창을 연 단추가 없어지기도 한다. 그때는 키보드 초점을 바뀐 상태가 적힌 큰 칸으로 옮긴다
   const saved = useRef(false)
   const onDone = async (message: string) => { await refresh(message); saved.current = true; setDialog(null) }
+  // 열어 둔 창에서 새로 불러온다. 적던 글이 남게 창은 두고 회차만 새것으로 바꾼다
+  const renew = async (opened: Opened) => {
+    const d = await load()
+    const s = d?.sessions.find((x) => x.id === opened.session.id)
+    if (!d || !s) throw new CounselError('generic')
+    setDialog((now) => (now === opened ? { ...opened, session: s, note: requestState(s, d.events).note } : now))
+    return s
+  }
   useEffect(() => {
     if (dialog || !saved.current) return
     saved.current = false
@@ -149,6 +158,7 @@ export default function PurchaseDetailPage() {
 
   const due = request && requestDue(request, submittedAt, now)
   const center = centers.find((c) => c.id === s?.center_id) ?? null
+  const dialogCenter = centers.find((c) => c.id === dialog?.session.center_id)?.name ?? null
   // 자주 쓰는 일은 단추로, 나머지는 더 보기에 둔다. 상담일이 지난 건의 상담 완료는 위 큰 칸에 있다
   const actions = s && canSession ? allowedActions(s.status) : []
   const more = actions.filter((x) => x !== 'reschedule' && !(x === 'complete' && s && isOver(s, now)))
@@ -222,7 +232,7 @@ export default function PurchaseDetailPage() {
           <StatusSlot session={s} request={request} center={center} due={due ?? null} block={block} nudgeDays={waited >= APPLICATION_NUDGE_DAYS ? waited : null}
             closedOrder={closedOrder} canAssign={canAssign} canManage={canSession} onRequest={() => openDialog('request')} onCancel={() => openDialog('cancel')} onComplete={() => openDialog('complete')} now={now} />
           {s.status === 'requested' && <NoticeBox sessionId={s.id} due={due ?? null} />}
-          {(s.status === 'requested' || s.status === 'confirmed') && <CenterNote note={request.note} canWrite={canAssign} onOpen={() => openDialog('note')} />}
+          {takesCenterNote(s.status) && <CenterNote note={request.note} canWrite={canAssign} onOpen={() => openDialog('note')} />}
           <StepLine steps={bookingSteps({ session: s, request, submittedAt, tests: detail.tests }, now)} />
         </>
       )}
@@ -256,8 +266,8 @@ export default function PurchaseDetailPage() {
           residence={text('residence')} product={detail.purchase.product_name ?? text('test_name')} onClose={() => setDialog(null)} onDone={onDone}
           onReload={() => { setDialog(null); void reread() }} />
       )}
-      {dialog?.kind === 'note' && <NoteDialog session={dialog.session} note={dialog.note} onClose={() => setDialog(null)} onDone={onDone} />}
-      {dialog && dialog.kind !== 'request' && dialog.kind !== 'note' && <SessionActionDialog session={dialog.session} action={dialog.kind} onClose={() => setDialog(null)} onDone={onDone} />}
+      {dialog?.kind === 'note' && <NoteDialog session={dialog.session} center={dialogCenter} note={dialog.note} onClose={() => setDialog(null)} onDone={onDone} onReload={() => renew(dialog)} />}
+      {dialog && dialog.kind !== 'request' && dialog.kind !== 'note' && <SessionActionDialog session={dialog.session} center={dialogCenter} action={dialog.kind} onClose={() => setDialog(null)} onDone={onDone} onReload={() => renew(dialog)} />}
       {notice && <Toast key={notice.key} message={notice.message} open onClose={() => setNotice(null)} />}
     </Stack>
   )

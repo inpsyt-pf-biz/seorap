@@ -1,4 +1,5 @@
 // 구매 건·상담 상태 규칙. 허용값은 DB CHECK(20261012000003_purchases_sessions.sql)와 같아야 하고 purchases.test.ts 가 대조한다.
+import { EXAM_DUE_DAYS } from '../../supabase/functions/_shared/core/counselBooking.ts'
 import { formatKstDate } from '../../supabase/functions/_shared/core/time.ts'
 import { addDays, dayDiff } from './dateRange.ts'
 import { t, type CopyKey } from './copy.ko.ts'
@@ -95,14 +96,12 @@ export function contactLabel(p: Pick<PurchaseRow, 'applications' | 'naver_ordere
   return p.applications?.client_phone || p.applications?.guardian_phone || p.naver_orderers?.tel_masked || null
 }
 
-// 응시 기한: 상담일의 이 날수 전까지 구매한 검사를 모두 마쳐야 한다(STS 커플 P0 지표 "상담 3일 전까지 2매 모두 완료")
-export const EXAM_DUE_DAYS = 3
 // 신청서 독촉: 구매(결제) 뒤 이 날수가 지나도 신청서가 없으면 할 일에 올린다
 export const APPLICATION_NUDGE_DAYS = 3
 
 export type ExamDeadline = { session: string; due: string; daysLeft: number; missing: number; late: boolean }
 
-// 예약이 확정된 회차의 응시 기한. 날짜는 모두 한국 날짜. late = 오늘이 기한이거나 지났는데 아직 안 끝난 검사가 있음
+// 예약이 확정된 회차의 응시 기한(STS 커플 P0 지표 "상담 3일 전까지 2매 모두 완료"). 날짜는 모두 한국 날짜. late = 오늘이 기한이거나 지났는데 아직 안 끝난 검사가 있음
 export function examDeadline(s: { status: SessionStatus; scheduled_at: string | null }, tests: { exam_status: string }[], today: string): ExamDeadline | null {
   if (s.status !== 'confirmed' || !s.scheduled_at) return null
   const session = formatKstDate(s.scheduled_at)

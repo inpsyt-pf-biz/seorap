@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { Alert, Box, Button, Divider, Paper, Stack, TextField, Typography } from '@mui/material'
-import { t } from '@counsel-core/copy.ko.ts'
+import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import DemoBanner from '../components/DemoBanner'
 import { useSession } from '../shell/session'
 
@@ -23,18 +23,17 @@ export default function LoginPage() {
   const from = (useLocation().state as { from?: string } | null)?.from ?? '/'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [failed, setFailed] = useState(false)
+  const [problem, setProblem] = useState<CopyKey | null>(null)
   const [busy, setBusy] = useState(false)
 
   if (state.status === 'ready') return <Navigate to={from} replace />
 
   const submit = async (e: string, p: string) => {
     setBusy(true)
-    setFailed(false)
-    const ok = await signIn(e, p)
-    setBusy(false)
+    setProblem(null)
     // 로그인되면 위의 Navigate 가 원래 열려던 주소로 보낸다
-    if (!ok) setFailed(true)
+    setProblem(await signIn(e, p))
+    setBusy(false)
   }
 
   const onSubmit = (ev: FormEvent) => {
@@ -54,9 +53,9 @@ export default function LoginPage() {
               <Typography variant="body2" color="text.secondary">{t('app.title')}</Typography>
               <Typography variant="h5">{t('auth.title')}</Typography>
             </Box>
-            {failed && <Alert severity="error">{t('auth.failed')}</Alert>}
+            {problem && <Alert severity="error">{t(problem)}</Alert>}
             {/* 비밀번호는 맞는데 내 정보를 읽지 못했다 */}
-            {state.status === 'error' && !busy && !failed && <Alert severity="error">{t('error.generic')}</Alert>}
+            {state.status === 'error' && !busy && !problem && <Alert severity="error">{t('error.generic')}</Alert>}
             <TextField label={t('auth.email')} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
             <TextField label={t('auth.password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             <Button type="submit" variant="contained" disabled={busy}>{t('auth.submit')}</Button>
