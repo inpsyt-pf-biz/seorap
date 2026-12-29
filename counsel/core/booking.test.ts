@@ -1,6 +1,6 @@
 import { assertEquals } from '@std/assert'
 import {
-  busyBlocks, canPick, changeUntil, dayText, firstWeek, gridHours, methodFromPreference, minutesText, mondayOf, overlaps, slotIso, slotOf, testDue, weekOf, weekText,
+  birthText, busyBlocks, canPick, changeUntil, dayText, firstWeek, gridHours, methodFromPreference, minutesText, mondayOf, overlaps, slotIso, slotOf, testDue, weekOf, weekText,
 } from './booking.ts'
 
 Deno.test('주: 월요일부터 일요일까지, 해가 바뀌어도 이어진다', () => {
@@ -9,6 +9,7 @@ Deno.test('주: 월요일부터 일요일까지, 해가 바뀌어도 이어진�
   assertEquals(weekOf('2026-12-28').at(-1), '2027-01-03')
   assertEquals([weekText('2026-12-28'), weekText('2027-01-04')], ['12월 28일~1월 3일', '1월 4일~10일'])
   assertEquals(dayText('2026-12-29'), '12월 29일(화)')
+  assertEquals(['1994-03-11', '940311', null].map(birthText), ['1994년 3월 11일', '940311', null])
 })
 
 Deno.test('처음 보여 주는 주는 내일이 든 주. 한국 날짜로 센다', () => {

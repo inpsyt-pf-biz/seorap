@@ -109,6 +109,8 @@ describe('시간 정하기', () => {
     expect(confirmCenterSession).toHaveBeenCalledWith('r1', 2, '2027-01-06T19:00:00+09:00', 'offline')
     expect(screen.getByText('대면, 인싸이트에 공유했어요')).toBeTruthy()
     expect(screen.getByText('진로가 고민이에요')).toBeTruthy()
+    expect(screen.getByText('서울 가상구 1')).toBeTruthy()
+    expect(screen.getByText('1월 5일(화) 오후 4시까지')).toBeTruthy()
   })
   it('희망 방식이 분명하지 않으면 방식도 골라야 확정할 수 있다. 비대면이면 주소를 말하지 않는다', async () => {
     vi.mocked(getCenterSession).mockResolvedValue({ ...detail, preferred_method: '상관없음' } as CenterDetail)

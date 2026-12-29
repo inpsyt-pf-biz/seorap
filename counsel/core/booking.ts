@@ -44,6 +44,11 @@ export const hourText = halfDay
 export const minutesText = (minutes: number) => `${halfDay(Math.floor(minutes / 60))}${minutes % 60 ? ` ${minutes % 60}분` : ''}`
 // '12월 29일(화)'
 export const dayText = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일(${WD[weekday(day)]})`
+// 신청서의 생년월일은 글자라 날짜 모양일 때만 '1994년 3월 11일'로 바꾸고, 아니면 적힌 그대로 둔다
+export function birthText(birth: string | null): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birth?.trim() ?? '')
+  return m ? `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일` : birth
+}
 export const isoDayText = (iso: string) => dayText(formatKstDate(iso))
 export const weekdayText = (day: string) => WD[weekday(day)]
 // '1월 4일~10일', 달이 바뀌면 '12월 28일~1월 3일'

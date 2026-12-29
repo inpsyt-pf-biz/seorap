@@ -1,7 +1,7 @@
 import { Box, Divider, Stack, Typography } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
-import { bookingWhen, testDue } from '@counsel-core/booking.ts'
+import { birthText, bookingWhen, changeUntil, testDue } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { methodLabel } from '@counsel-core/sessions.ts'
 import { guardianText } from '../../components/center/guardian'
@@ -9,6 +9,7 @@ import PhoneButton from '../../components/center/PhoneButton'
 import { Field, H2, PageHead, Slot, Sub } from '../../components/center/ui'
 import type { CenterBookedDetail, CenterEvent } from '../../lib/api'
 import { tokens } from '../../theme/admin'
+import { useCenterHome } from './centerHome'
 
 // 기록 한 줄. 센터가 한 일과 인싸이트가 한 일을 나눠 적는다
 function eventText(e: CenterEvent): string | null {
@@ -22,6 +23,10 @@ function eventText(e: CenterEvent): string | null {
 
 // 예약이 확정된 상담. 신청한 이유와 상담 주제, 검사 상태를 보고 상담을 준비한다
 export default function VisitView({ session: s }: { session: CenterBookedDetail }) {
+  const { home } = useCenterHome()
+  // 상담이 끝났거나 바꿀 수 있는 때가 지났으면 안내할 것이 없다
+  const place = s.status === 'confirmed' && s.method === 'offline' ? home.center.address : null
+  const change = s.status === 'confirmed' && s.scheduled_at ? changeUntil(s.scheduled_at, new Date()) : null
   const left = s.tests.filter((x) => x.exam_status !== 'completed').length
   const due = s.status === 'confirmed' && left > 0 && s.scheduled_at ? testDue(s.scheduled_at, new Date()) : null
   const sameName = (name: string) => s.tests.filter((x) => x.test_name === name).length > 1
@@ -39,7 +44,7 @@ export default function VisitView({ session: s }: { session: CenterBookedDetail 
           <H2>{t('visit.client')}</H2>
           <Field label={t('visit.phone')}>{s.client_phone}</Field>
           <Field label={t('centerApp.guardianPlain')}>{guardianText(s)}</Field>
-          <Field label={t('booking.birth')}>{s.client_birth}</Field>
+          <Field label={t('booking.birth')}>{birthText(s.client_birth)}</Field>
           <Field label={t('todo.counsel')}>{s.product_name}</Field>
           <Field label={t('todo.note')} text>{s.note}</Field>
           {s.tests.length > 0 && (
@@ -67,13 +72,24 @@ export default function VisitView({ session: s }: { session: CenterBookedDetail 
           <Field label={t('visit.topic')}>{s.counsel_field}</Field>
           {!story && <Sub sx={{ py: 1 }}>{t('visit.applicationEmpty')}</Sub>}
           <Divider sx={{ my: 1.5 }} />
-          <H2>{t('visit.log')}</H2>
-          {s.events.map((e) => ({ e, text: eventText(e) })).filter((x) => x.text).map(({ e, text }) => (
-            <Box key={e.id} sx={{ pt: 1.25 }}>
-              <Sub sx={{ fontSize: 13 }}>{bookingWhen(e.at)}</Sub>
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>{text}</Typography>
+          <Stack direction={{ xs: 'column', lg: 'row' }} sx={{ gap: 3 }}>
+            {(place || change) && (
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <H2>{t('visit.told')}</H2>
+                <Field label={t('visit.place')}>{place}</Field>
+                <Field label={t('visit.changeUntil')}>{change && t('visit.until', { when: change })}</Field>
+              </Box>
+            )}
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <H2>{t('visit.log')}</H2>
+              {s.events.map((e) => ({ e, text: eventText(e) })).filter((x) => x.text).map(({ e, text }) => (
+                <Box key={e.id} sx={{ pt: 1.25 }}>
+                  <Sub sx={{ fontSize: 13 }}>{bookingWhen(e.at)}</Sub>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>{text}</Typography>
+                </Box>
+              ))}
             </Box>
-          ))}
+          </Stack>
         </Box>
       </Stack>
     </Stack>

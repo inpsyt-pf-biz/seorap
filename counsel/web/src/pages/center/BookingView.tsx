@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Box, Button, Divider, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
-import { bookingWhen, busyBlocks, firstWeek, isoDayText, methodFromPreference, slotIso, weekOf } from '@counsel-core/booking.ts'
+import { birthText, bookingWhen, busyBlocks, firstWeek, isoDayText, methodFromPreference, slotIso, weekOf } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { SESSION_METHODS, methodLabel, type SessionMethod } from '@counsel-core/sessions.ts'
 import ConfirmBookingDialog from '../../components/center/ConfirmBookingDialog'
@@ -43,7 +43,7 @@ export default function BookingView({ session: s, onConfirmed, onReload }: Props
             <Field label={t('centerApp.guardianPlain')}>{guardianText(s)}</Field>
             <Field label={t('todo.available')}>{s.preferred_schedule}</Field>
             <Field label={t('todo.counsel')}>{[s.product_name, s.preferred_method].filter(Boolean).join(', ')}</Field>
-            <Field label={t('booking.birth')}>{s.client_birth}</Field>
+            <Field label={t('booking.birth')}>{birthText(s.client_birth)}</Field>
             <Field label={t('todo.note')} text>{s.note}</Field>
           </Box>
           <Stack direction="row" sx={{ gap: 0.75, mt: 1, color: 'text.secondary' }}>
