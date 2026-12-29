@@ -58,13 +58,14 @@ function core(i: LineInput): LineStatus {
   return { label: t('line.notStarted'), tone: 'neutral', actions: ['launch', 'forward'] }
 }
 
-// 상담 전에 마쳐야 할 검사가 남았는지. 실시했지만 끝까지 마쳤는지 모르는 줄만 남았으면 maybe.
+// 상담 전에 마쳐야 할 검사가 남았는지. 실시했거나 받는 분이 코드를 봤지만 끝까지 마쳤는지 모르는 줄만 남았으면 maybe.
 // 취소됐거나 쓸 수 없는 줄은 남은 검사가 아니다
 export type TestsLeft = 'yes' | 'maybe' | 'no'
 export function testsLeft(lines: LineStatus[]): TestsLeft {
-  const open = (l: LineStatus) => l.tone === 'warm' || [...l.actions, ...(l.disabled ?? [])].some((a) => a === 'launch' || a === 'continue')
+  // 전달한 줄(warm)은 받는 분이 코드를 보기 전까지만 다른 분께 다시 보낼 수 있다(reforward)
+  const open = (l: LineStatus) => [...l.actions, ...(l.disabled ?? [])].some((a) => a === 'launch' || a === 'continue' || a === 'reforward')
   if (lines.some(open)) return 'yes'
-  return lines.some((l) => l.actions.includes('result')) ? 'maybe' : 'no'
+  return lines.some((l) => l.tone === 'warm' || l.actions.includes('result')) ? 'maybe' : 'no'
 }
 
 export function lineStatus(i: LineInput): LineStatus {

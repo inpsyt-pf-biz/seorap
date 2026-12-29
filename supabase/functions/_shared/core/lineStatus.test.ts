@@ -84,6 +84,9 @@ Deno.test('상담 전에 마칠 검사가 남았는지: 마쳤는지 모르면 m
   const sent = { displayName: '홍길동', openedAt: null, codeExposed: false, direct: false }
   assertEquals([left({}), left({ firstLaunchedAt: at }, {}), left({ forward: sent }), left({ lockReasons: ['counsel_pending'] })], ['yes', 'yes', 'yes', 'yes'])
   assertEquals([left({ firstLaunchedAt: at }), left({ firstLaunchedAt: at }, { cancelStatus: 'cancelled' })], ['maybe', 'maybe'])
+  // 나는 실시했고 연인은 받은 링크로 코드를 봤다
+  for (const direct of [true, false]) assertEquals(left({ firstLaunchedAt: at }, { forward: { ...sent, openedAt: at, codeExposed: true, direct } }), 'maybe')
+  assertEquals(left({ forward: { ...sent, openedAt: at, direct: true } }), 'yes')
   assertEquals([left({ examStatusEnabled: true, examStatus: 'completed' }), left({ cancelStatus: 'cancelled' }, { issueStatus: 'voided' }), left()], ['no', 'no', 'no'])
   assertEquals(left({ examStatusEnabled: true, examStatus: 'in_progress', firstLaunchedAt: at }), 'yes')
 })
