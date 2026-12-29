@@ -1,6 +1,6 @@
 // 센터가 고객과 통화하며 상담 일시를 정할 때 쓰는 규칙. 날짜는 한국 날짜 'YYYY-MM-DD' 글자, 시각은 0시부터 센 분으로 다룬다.
-import { bookingWhen, testDueDay } from '../../supabase/functions/_shared/core/counselBooking.ts'
-import type { LedgerAvailability } from '../../supabase/functions/_shared/core/counselForm.ts'
+import { bookingWhen, changeUntil, durationText, testDue } from '../../supabase/functions/_shared/core/counselBooking.ts'
+import { CALL, type LedgerAvailability, WISH } from '../../supabase/functions/_shared/core/counselForm.ts'
 import { formatKstDate, formatKstDateTime } from '../../supabase/functions/_shared/core/time.ts'
 import { contactDue } from '../../supabase/functions/_shared/core/workdays.ts'
 import { t } from './copy.ko.ts'
@@ -24,8 +24,6 @@ export const GRID_HOURS = Array.from({ length: 13 }, (_, i) => i + 9)
 // 1년 뒤까지만 잡을 수 있다(DB 함수와 같다)
 export const MAX_DAYS_AHEAD = 365
 
-const CALL = '연락: '
-const WISH = '희망일: '
 const WD = ['일', '월', '화', '수', '목', '금', '토']
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay()
 
@@ -73,10 +71,9 @@ export function weekText(monday: string): string {
   const [m1, d1, m2, d2] = [monday.slice(5, 7), monday.slice(8, 10), sunday.slice(5, 7), sunday.slice(8, 10)].map(Number)
   return m1 === m2 ? `${m1}월 ${d1}일~${d2}일` : `${m1}월 ${d1}일~${m2}월 ${d2}일`
 }
-export { bookingWhen }
+// 고객이 서랍에서 보는 것과 같은 말이 나오게 함께 쓴다
+export { bookingWhen, changeUntil, durationText, testDue }
 
-// 30 → '30분', 90 → '1시간 30분'
-export const durationText = (min: number) => [min >= 60 && `${Math.floor(min / 60)}시간`, min % 60 && `${min % 60}분`].filter(Boolean).join(' ')
 // '오후 7시~9시', 낮 12시를 넘기면 '오전 11시~오후 1시'
 export function rangeText(minutes: number, duration: number): string {
   const end = minutes + duration
@@ -227,17 +224,6 @@ export function bookingWarnings(x: { at: string; duration: number; free: FreeTim
 export function contactBy(s: { first_contact: boolean; submitted_at: string }, now: Date): { date: string; late: boolean } | null {
   const due = s.first_contact ? contactDue(s.submitted_at) : null
   return due ? { date: dayText(due), late: due < kstToday(now) } : null
-}
-
-// 고객에게 말할 검사 마감일(상담 3일 전). 이미 지났으면 null
-export function testDue(iso: string, now: Date): string | null {
-  return addDays(formatKstDate(iso), -EXAM_DUE_DAYS) < kstToday(now) ? null : testDueDay(iso)
-}
-
-// 고객이 날짜를 바꿀 수 있는 마지막 때(상담 전날 오후 4시). 이미 지났으면 null
-export function changeUntil(iso: string, now: Date): string | null {
-  const at = slotIso(addDays(formatKstDate(iso), -1), 16 * 60)
-  return Date.parse(at) <= now.getTime() ? null : bookingWhen(at)
 }
 
 // 시간표에 그릴 이미 잡힌 상담. 같은 시간에 둘 이상이면 한 묶음(group)으로 보고 칸을 나눠 나란히 놓는다(lane 번째, 모두 lanes 칸)

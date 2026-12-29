@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoxResponse, CounselFormResponse } from '@core/apiTypes.ts'
-import type { Booking } from '@core/counselBooking.ts'
+import { type Booking, testDueDay, WAITING } from '@core/counselBooking.ts'
 import { t } from '@core/copy.ko.ts'
 import { DEFAULT_AVAILABILITY, WISH_AVAILABILITY } from '@core/counselForm.ts'
 import BoxPage from './BoxPage'
@@ -176,8 +176,8 @@ describe('상담 신청서 화면', () => {
 })
 
 describe('서랍 상담 카드', () => {
-  const WAITING: Booking = { state: 'waiting', scheduledAt: null, centerName: null }
-  const BOOKED: Booking = { state: 'confirmed', scheduledAt: '2026-11-26T05:00:00Z', centerName: '마음숲 상담센터' }
+  // 지난 날짜면 해 둘 일이 보이지 않으므로 늘 앞날로 둔다. 문구의 세부는 CounselCard.test.tsx
+  const BOOKED: Booking = { ...WAITING, state: 'confirmed', scheduledAt: new Date(Date.now() + 10 * 86_400_000).toISOString(), centerName: '마음숲 상담센터' }
   // 검사는 예약이 확정된 뒤에 열린다 (testsOpen). 제출 전에는 booking 이 없다
   const boxWith = (submitted: boolean, booking: Booking | null = submitted ? WAITING : null, open = booking?.state !== 'waiting' && booking !== null): BoxResponse => ({
     ownerName: '김철수', notStartedCount: 0, noticeBanner: null, pinSet: true,
@@ -208,8 +208,8 @@ describe('서랍 상담 카드', () => {
   it('낸 뒤(예약 확정 전): 제출 완료 카드에 연락 대기 문구, 버튼 없음, 검사는 아직 잠겨 있다', async () => {
     stubApi({ box: () => json(200, boxWith(true)) })
     open('/box')
-    expect(await screen.findByText(t('counsel.card.doneTitle'))).toBeTruthy()
-    expect(screen.getByText(t('counsel.card.doneBody'))).toBeTruthy()
+    expect(await screen.findByText(t('counsel.card.received'))).toBeTruthy()
+    expect(screen.getByText(t('counsel.card.pickUp'))).toBeTruthy()
     expect(screen.queryByRole('button', { name: t('counsel.card.button') })).toBeNull()
     expect((screen.getByRole('button', { name: t('action.launch') }) as HTMLButtonElement).disabled).toBe(true)
   })
@@ -218,9 +218,8 @@ describe('서랍 상담 카드', () => {
     stubApi({ box: () => json(200, boxWith(true, BOOKED)) })
     open('/box')
     expect(await screen.findByText(t('counsel.card.bookedTitle'))).toBeTruthy()
-    expect(screen.getByText('11월 26일(목) 오후 2시')).toBeTruthy()
     expect(screen.getByText('마음숲 상담센터')).toBeTruthy()
-    expect(screen.getByText(t('counsel.card.bookedDue', { due: '11월 23일(월)' }))).toBeTruthy()
+    expect(screen.getByText(t('counsel.card.testsBy', { due: testDueDay(BOOKED.scheduledAt!) }))).toBeTruthy()
     expect((screen.getByRole('button', { name: t('action.launch') }) as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -228,13 +227,13 @@ describe('서랍 상담 카드', () => {
     stubApi({ box: () => json(200, boxWith(true, { ...BOOKED, state: 'completed' })) })
     open('/box')
     expect(await screen.findByText(t('counsel.card.completedTitle'))).toBeTruthy()
-    expect(screen.queryByText(t('counsel.card.bookedDue', { due: '11월 23일(월)' }))).toBeNull()
+    expect(screen.queryByText(t('counsel.card.testsBy', { due: testDueDay(BOOKED.scheduledAt!) }))).toBeNull()
   })
 
   it('검사가 열린 뒤 예약이 취소되면: 검사는 열린 채, 카드는 다시 연락한다는 문구', async () => {
     stubApi({ box: () => json(200, boxWith(true, WAITING, true)) })
     open('/box')
-    expect(await screen.findByText(t('counsel.card.rebookBody'))).toBeTruthy()
-    expect(screen.queryByText(t('counsel.card.doneBody'))).toBeNull()
+    expect(await screen.findByText(t('counsel.card.rebookTitle'))).toBeTruthy()
+    expect(screen.queryByText(t('counsel.card.received'))).toBeNull()
   })
 })

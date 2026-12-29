@@ -1,4 +1,5 @@
 import { assert, assertEquals } from '@std/assert'
+import { WAITING } from '../../supabase/functions/_shared/core/counselBooking.ts'
 import { adminDb, Client, fastOtp, login, tokenFor } from './helpers.ts'
 
 await fastOtp()
@@ -87,7 +88,7 @@ Deno.test('상담: 제출해도 검사는 잠겨 있고 카드는 연락 대기,
   const after = await box(c)
   // 예약 확정 전이라 검사는 아직 잠겨 있다 (시나리오 §5-1)
   assert(after.groups.flatMap((g: any) => g.lines).every((l: any) => l.status.disabled?.includes('launch')))
-  assertEquals([after.counsel[0].submitted, after.counsel[0].testsOpen, after.counsel[0].booking], [true, false, { state: 'waiting', scheduledAt: null, centerName: null }])
+  assertEquals([after.counsel[0].submitted, after.counsel[0].testsOpen, after.counsel[0].booking], [true, false, { ...WAITING, schedule: '평일 저녁, 토요일 오전 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁' }])
   const again = await c.call('counsel/submit', { ...body, clientRequestId: rid() })
   assertEquals([again.status, again.body.submitted], [200, true])
   const { data } = await adminDb().from('counsel_submissions').select('template_version, unlocked_at').eq('order_id', orderId)
@@ -123,7 +124,9 @@ Deno.test('상담: 센터가 예약을 확정하면 서랍을 열 때 검사가 
   await pointTo(orderId, CONFIRMED)
   const open = await box(c)
   assert(open.groups.flatMap((g: any) => g.lines).every((l: any) => l.status.actions.includes('launch')))
-  assertEquals([open.counsel[0].testsOpen, open.counsel[0].booking], [true, { state: 'confirmed', scheduledAt: '2026-11-26T05:00:00Z', centerName: '가짜 상담센터' }])
+  assertEquals([open.counsel[0].testsOpen, open.counsel[0].booking], [true, {
+    ...WAITING, state: 'confirmed', scheduledAt: '2026-11-26T05:00:00Z', durationMin: 60, method: 'offline', centerName: '가짜 상담센터', address: '서울특별시 가상구 가짜로 1', phone: '02-0000-0000',
+  }])
   const { data } = await adminDb().from('counsel_submissions').select('unlocked_at').eq('order_id', orderId).single()
   assert(data!.unlocked_at)
 

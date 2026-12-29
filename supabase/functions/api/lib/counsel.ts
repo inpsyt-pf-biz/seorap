@@ -107,9 +107,10 @@ export async function counselViews(orderIds: string[], s: Settings): Promise<{ v
   let unlocked = false
   const views: CounselView[] = []
   for (const i of items) {
-    const booking = i.purchaseId ? bookingOf(rows.filter((r) => r.purchase_id === i.purchaseId)) : null
+    const mine = rows.filter((r) => r.purchase_id === i.purchaseId)
+    const booking = i.purchaseId ? bookingOf(mine) : null
     let testsOpen = i.unlockedAt !== null
-    if (booking && !testsOpen && opensTests(booking)) {
+    if (!testsOpen && opensTests(mine)) {
       must(await db().rpc('counsel_unlock', { p_order_id: i.orderId }), 'counsel unlock')
       testsOpen = true
       unlocked = true
