@@ -162,6 +162,19 @@ Deno.test({ name: '신청서 템플릿', sanitizeResources: false, sanitizeOps: 
     assertEquals(sessions[0].n, 1)
   })
 
+  await t.step('서랍 제출: 가능한 때를 고른 칸 그대로 남긴다. 이 칸을 모르는 옛 서랍 서버의 제출도 받는다', async () => {
+    const { id } = await newPublished()
+    const code = `TF-${tag()}`
+    await link(code, id)
+    const availability = { cells: [{ day: '평일', slot: '저녁', hours: '18~21시' }], start_date: null, wish_date: '2027-01-06' }
+    const saved = async (over: Record<string, unknown>) => {
+      const r = await rpcOk<{ purchase_id: string }>(service.rpc('rpc_seorap_submit_application', { p: { ...submission(id16(), code, id, 1), ...over } }))
+      const [row] = await sql`select availability from counsel.application_answers where purchase_id = ${r.purchase_id}`
+      return row.availability
+    }
+    assertEquals([await saved({ availability }), await saved({}), await saved({ availability: null })], [availability, null, null])
+  })
+
   await t.step('서랍 제출: 네이버로 먼저 들어온 구매 건이 있으면 그 건에 붙인다', async () => {
     const { id } = await newPublished()
     const code = `TF-${tag()}`

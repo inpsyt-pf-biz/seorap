@@ -96,6 +96,10 @@ function AvailabilityEditor({ a, readOnly, onChange }: {
         control={<Switch checked={a.askStartDate} onChange={(e) => set({ askStartDate: e.target.checked })} />} />
       {a.askStartDate && labelField('start')}
       {a.askStartDate && helpField('start')}
+      <FormControlLabel label={t('forms.edit.avail.askWish')} disabled={readOnly}
+        control={<Switch checked={!!a.askWishDate} onChange={(e) => set({ askWishDate: e.target.checked })} />} />
+      {a.askWishDate && labelField('wish')}
+      {a.askWishDate && helpField('wish')}
       {labelField('method')}
       {helpField('method')}
       <StringChips label={t('forms.edit.avail.methods')} help={t('forms.edit.avail.emptyHelp')} items={a.methods} readOnly={readOnly}

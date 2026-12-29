@@ -5,7 +5,7 @@ import { NAVER_ORDER_COLUMNS, type NaverOrderInfo, type NaverOrdererMasked, type
 import { PURCHASE_TEST_COLUMNS, type PurchaseTest } from '@counsel-core/exams.ts'
 import type { FormLink, FormTemplateDetail, FormTemplateRow } from '@counsel-core/forms.ts'
 import { INBOX_COLUMNS, type InboxItem } from '@counsel-core/inbox.ts'
-import type { FormDefinition } from '@seorap-core/counselForm.ts'
+import type { FormDefinition, LedgerAvailability } from '@seorap-core/counselForm.ts'
 import { PURCHASE_LIST_COLUMNS, type PurchaseInput, type PurchaseRow, type PurchaseType, type RequestBlock, type SessionStatus } from '@counsel-core/purchases.ts'
 import { SESSION_EVENT_COLUMNS, type SessionAction, type SessionEvent, type SessionMethod } from '@counsel-core/sessions.ts'
 import type { MyContext } from '../shell/session'
@@ -308,7 +308,7 @@ export type CenterHome = { center: CenterInfo; hq_phone: string | null; sessions
 
 export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; by_center: boolean }
 type CenterVisitBase = CenterItemBase & CenterRequest & { version: number; client_birth: string | null; tests_pending: boolean; tests_locked: boolean; events: CenterEvent[] }
-export type CenterRequestDetail = CenterVisitBase & { status: 'requested' }
+export type CenterRequestDetail = CenterVisitBase & { status: 'requested'; availability: LedgerAvailability | null }
 export type CenterBookedDetail = CenterVisitBase & {
   status: 'confirmed' | 'completed'; reason: string | null; expectation: string | null; counsel_field: string | null; together: string | null
   tests: Pick<PurchaseTest, 'test_name' | 'unit_no' | 'exam_status'>[]

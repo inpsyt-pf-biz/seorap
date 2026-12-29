@@ -81,8 +81,9 @@ const LIST_BASE = ['client_name', 'id', 'method', 'scheduled_at', 'seq', 'seq_co
 const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'guardian_name', 'guardian_phone', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
 const LIST_CONFIRMED = [...LIST_BASE, 'tests_left', 'tests_total'].sort()
 const DETAIL_CANCELLED = [...LIST_BASE, 'version'].sort()
-const DETAIL_REQUESTED = [...LIST_REQUESTED, 'client_birth', 'events', 'tests_locked', 'tests_pending', 'version'].sort()
-const DETAIL_CONFIRMED = [...DETAIL_REQUESTED, 'counsel_field', 'expectation', 'reason', 'tests', 'together'].sort()
+const DETAIL_COMMON = [...LIST_REQUESTED, 'client_birth', 'events', 'tests_locked', 'tests_pending', 'version']
+const DETAIL_REQUESTED = [...DETAIL_COMMON, 'availability'].sort()
+const DETAIL_CONFIRMED = [...DETAIL_COMMON, 'counsel_field', 'expectation', 'reason', 'tests', 'together'].sort()
 
 Deno.test({
   name: 'counsel 센터 공용 계정',
@@ -245,12 +246,14 @@ Deno.test({
       await t.step('서랍 신청서: 확정 전에는 검사가 잠겨 있고, 확정 뒤 추가 답변 가운데 주제와 만난 기간만 보인다. 검사를 마쳤거나 이미 열렸으면 잠긴 것이 아니다', async () => {
         const s = await create({ ...APP, counsel_field: '' })
         const extra = [{ id: 'topics', label: '주제', value: '소통, 경제적 문제' }, { id: 'dating', label: '연애 기간', value: '연애 2년' }, { id: 'channel', label: '채널', value: '비밀채널' }]
+        const availability = { cells: [{ day: '평일', slot: '저녁', hours: '18~21시' }], start_date: null, wish_date: '2027-01-06' }
         const [form] = await sql<{ template_id: string; version: number }[]>`select template_id, version from counsel.form_template_versions limit 1`
-        await sql`insert into counsel.application_answers (purchase_id, template_id, template_version, extra) values (${s.purchase_id}, ${form.template_id}, ${form.version}, ${sql.json(extra)})`
+        await sql`insert into counsel.application_answers (purchase_id, template_id, template_version, extra, availability) values (${s.purchase_id}, ${form.template_id}, ${form.version}, ${sql.json(extra)}, ${sql.json(availability)})`
         await assign(manager, [s.id], A)
         const tests = async (id: string) => { const d = (await detail(one, id)).data; return [d.tests_pending, d.tests_locked] }
         const first = (await detail(one, s.id)).data
         assertEquals([first.tests_pending, first.tests_locked], [true, true])
+        assertEquals(first.availability, availability)
         assert(!/소통|연애 2년|비밀채널/.test(JSON.stringify(first)))
         // 검사를 모두 마쳤으면 할 것도, 열 것도 없다
         await sql`insert into counsel.purchase_tests (purchase_id, source_ref, test_name, unit_no, exam_status) values (${s.purchase_id}, ${`t3:${s.id}:1`}, '시험검사', 1, 'completed')`

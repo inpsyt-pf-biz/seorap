@@ -1,7 +1,7 @@
 // 신청서 템플릿 편집 규칙 (서랍 B2). 문항 정의와 검사의 정본은 서랍 _shared/core/counselForm.ts 이고,
 // 여기에는 편집 화면이 쓰는 이름표·새 문항 만들기·순서 바꾸기만 둔다.
 import {
-  DEFAULT_AVAILABILITY, STANDARD_FIELDS, type AvailabilityConfig, type AvailabilityLabel, type FieldType, type FormDefinition, type FormField, type Provider,
+  STANDARD_FIELDS, WISH_AVAILABILITY, type AvailabilityConfig, type AvailabilityLabel, type FieldType, type FormDefinition, type FormField, type Provider,
   type StandardField,
 } from '../../supabase/functions/_shared/core/counselForm.ts'
 import { t, type CopyKey } from './copy.ko.ts'
@@ -41,7 +41,7 @@ export function nextFieldId(fields: FormField[]): string {
 export function newField(type: FieldType, fields: FormField[]): FormField {
   const base: FormField = { id: nextFieldId(fields), type, label: '' }
   if (type === 'single' || type === 'multi') return { ...base, options: [] }
-  if (type === 'availability') return { ...base, required: true, availability: structuredClone(DEFAULT_AVAILABILITY) }
+  if (type === 'availability') return { ...base, required: true, availability: structuredClone(WISH_AVAILABILITY) }
   if (type === 'consent') return { ...base, required: true, consentKind: 'third_party' }
   if (type === 'providers') return { ...base, label: t('forms.type.providers') }
   return base

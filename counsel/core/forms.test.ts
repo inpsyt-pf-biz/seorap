@@ -11,6 +11,7 @@ Deno.test('nextFieldId: 지운 자리를 다시 쓰지 않고 겹치지 않는 i
 Deno.test('newField: 유형마다 필요한 기본값', () => {
   assertEquals(newField('single', []).options, [])
   assertEquals(newField('availability', []).availability?.days.length, 3)
+  assertEquals([newField('availability', []).availability?.askStartDate, newField('availability', []).availability?.askWishDate], [false, true])
   assertEquals(newField('consent', []).consentKind, 'third_party')
   assertEquals(newField('short', []).required, undefined)
 })

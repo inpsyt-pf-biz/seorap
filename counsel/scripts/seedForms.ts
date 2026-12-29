@@ -1,7 +1,7 @@
 // 시드 신청서 템플릿: 현재 쓰는 Google 설문지 "[협찬] STS 커플상담 신청서"(Works-archive counsel-form-google-2026-10-28.md)를
 // 서랍 템플릿으로 옮긴 것. 바꾼 점: 연락처 문항은 뺀다(서랍이 이미 안다), 희망 예약일은 "가능 시간대" 문항으로,
 // 복용 약물은 민감정보로 표시하고 민감정보 선택 동의를 더한다(01-plan §0 10-07·10-29).
-import { DEFAULT_AVAILABILITY, type FormDefinition } from '../../supabase/functions/_shared/core/counselForm.ts'
+import { type FormDefinition, WISH_AVAILABILITY } from '../../supabase/functions/_shared/core/counselForm.ts'
 
 // 서랍 시드 S2(검사 + 상담 주문)의 관리코드와 같게 맞춘다
 export const SEED_FORM_MANAGE_CODE = 'STS-CPL-S'
@@ -38,7 +38,7 @@ export const SEED_FORM: { name: string; definition: FormDefinition } = {
       { id: 'dating', type: 'short', label: '연애 기간', required: true, help: '예: 1년' },
       { id: 'wedding', type: 'single', label: '현재 결혼 예정이신가요?', required: true, options: ['결혼 예정입니다.', '아닙니다.'] },
       { id: 'reason', type: 'short', label: '상담을 신청하신 이유', mapsTo: 'reason' },
-      { id: 'when', type: 'availability', label: '상담 가능한 시간대', required: true, mapsTo: 'preferred_schedule', availability: DEFAULT_AVAILABILITY },
+      { id: 'when', type: 'availability', label: '상담 가능한 시간대', required: true, mapsTo: 'preferred_schedule', availability: WISH_AVAILABILITY },
       { id: 'drug', type: 'long', label: '현재 복용하고 있는 약물 또는 진단받은 질환명', help: '예: 항우울제, 수면제', sensitive: true, mapsTo: 'medication_diagnosis' },
       { id: 'experience', type: 'single', label: '심리상담 경험', options: ['있음', '없음'], mapsTo: 'counseling_experience' },
       { id: 'channel', type: 'short', label: '추가 업로드 가능한 채널', required: true, help: '예: 다이렉트 웨딩카페, 인스타그램 릴스 등' },
@@ -74,11 +74,10 @@ export const SEED_MAIN_FORM: { name: string; definition: FormDefinition } = {
       {
         id: 'when', type: 'availability', label: '상담 가능한 시간대', required: true, mapsTo: 'preferred_schedule',
         availability: {
-          ...DEFAULT_AVAILABILITY,
+          ...WISH_AVAILABILITY,
           labels: {
             method: '상담은 어떻게 받으실래요?',
             pick: '상담받기 편한 시간을 모두 골라 주세요. 많이 고를수록 예약이 빨리 잡혀요',
-            start: '언제부터 상담받을 수 있나요?',
             contact: '상담센터 연락은 언제가 편하세요?',
           },
         },
