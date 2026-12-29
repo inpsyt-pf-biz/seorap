@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { Alert, Box, Button, Chip, Divider, IconButton, Menu, MenuItem, Stack, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
@@ -9,14 +9,14 @@ import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { dayDiff } from '@counsel-core/dateRange.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { APPLICATION_NUDGE_DAYS, PURCHASE_TYPES, purchaseTypeLabel, requestBlock, sessionStatusLabel, type PurchaseType } from '@counsel-core/purchases.ts'
-import { bookingSteps, focusSession, isOver, requestDue, requestState, wishText } from '@counsel-core/request.ts'
+import { bookingSteps, focusSession, isFresh, isOver, requestDue, requestState, wishText } from '@counsel-core/request.ts'
 import { allowedActions, type SessionAction } from '@counsel-core/sessions.ts'
 import ExamDeadline from '../../../components/ExamDeadline'
 import ExamsTab from '../../../components/ExamsTab'
 import NotesPanel from '../../../components/NotesPanel'
 import { ErrorBox, Loading } from '../../../components/PageState'
 import { ApplicationTab, OrderTab } from '../../../components/PurchaseSections'
-import CenterNote, { NoticeBox } from '../../../components/request/CenterNote'
+import CenterNote, { NoteDialog, NoticeBox } from '../../../components/request/CenterNote'
 import ClientInfo from '../../../components/request/ClientInfo'
 import RequestDialog from '../../../components/request/RequestDialog'
 import SessionLog from '../../../components/request/SessionLog'
@@ -24,57 +24,76 @@ import StatusSlot from '../../../components/request/StatusSlot'
 import SessionActionDialog from '../../../components/SessionActionDialog'
 import SessionStatusChip from '../../../components/SessionStatusChip'
 import StepLine from '../../../components/StepLine'
-import { getPurchaseDetail, listCenters, resolveNaverReview, setPurchaseType, type PurchaseDetail } from '../../../lib/api'
+import { getPurchaseDetail, listCenters, markSessionSeen, resolveNaverReview, setPurchaseType, type PurchaseDetail, type SessionDetail } from '../../../lib/api'
 import { usePageCommands } from '../../../shell/commands'
 import { hasCap, useSession } from '../../../shell/session'
 
 const TABS = ['application', 'exams', 'naver', 'notes'] as const
 type TabKey = (typeof TABS)[number]
 type Notice = { message: string; key: number }
+// 열어 둔 창. 여는 때의 회차와 센터에 남긴 말을 붙잡아 두어, 뒤에서 다시 읽어도 하려던 일의 대상이 바뀌지 않는다
+type Opened = { kind: 'request' | 'note' | SessionAction; session: SessionDetail; note: string | null }
 
 // 구매 건 상세. 맨 위에 지금 상태와 할 일을 크게 두고, 여기서 바로 센터에 예약을 요청한다.
 // 아래 왼쪽은 고객과 기록, 오른쪽은 신청서·검사·주문 정보·메모. 회차가 여럿이면 하나씩 골라 본다
 export default function PurchaseDetailPage() {
   const { id = '' } = useParams()
-  const back = (useLocation().state as { back?: string } | null)?.back ?? '/admin/counsel/purchases'
+  const from = useLocation().state as { back?: string; session?: string } | null
+  const back = from?.back ?? '/admin/counsel/purchases'
   const { state } = useSession()
   const [detail, setDetail] = useState<PurchaseDetail | null>(null)
   const [centers, setCenters] = useState<Center[]>([])
   const [error, setError] = useState<CounselError | null>(null)
   const [tab, setTab] = useState<TabKey>('application')
-  const [picked, setPicked] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'request' | SessionAction | null>(null)
+  // 보고 있는 회차. 목록에서 누른 회차부터 보이고, 없으면 처음 읽었을 때 먼저 볼 회차를 골라 붙잡아 둔다
+  const [picked, setPicked] = useState<string | null>(from?.session ?? null)
+  const [dialog, setDialog] = useState<Opened | null>(null)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [type, setType] = useState<PurchaseType | ''>('')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<CounselError | null>(null)
-  const [behind, setBehind] = useState(false)
+  // 화면이 예전 것일 때: 저장은 됐는데 다시 읽지 못했거나(saved), 그냥 다시 읽지 못했거나(read)
+  const [behind, setBehind] = useState<'saved' | 'read' | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   usePageCommands(() => TABS.map((k) => ({ id: `tab-${k}`, label: t('palette.tab', { name: t(`purchaseDetail.tab.${k}` as CopyKey) }), run: () => setTab(k) })), [])
 
+  // 여러 번 겹쳐 읽으면 마지막에 시작한 것만 화면에 쓴다
+  const turn = useRef(0)
   const load = useCallback(async () => {
+    const mine = ++turn.current
     const [d, c] = await Promise.all([getPurchaseDetail(id), listCenters()])
+    if (mine !== turn.current) return
     setDetail(d)
     setCenters(c)
+    setBehind(null)
+    setPicked((p) => (d.sessions.some((x) => x.id === p) ? p : focusSession(d.sessions, new Date())?.id ?? null))
   }, [id])
+  const reread = useCallback(() => load().catch(() => setBehind((b) => b ?? 'read')), [load])
   useEffect(() => { load().catch((e: unknown) => setError(toCounselError(e))) }, [load])
 
   // 다른 창에 다녀오면 그사이 센터가 바꾼 것을 다시 읽는다. 창을 열어 고치던 중이면 그대로 둔다
   const idle = dialog === null && !busy
   useEffect(() => {
     if (!idle) return
-    const onVisible = () => { if (document.visibilityState === 'visible') load().catch(() => {}) }
+    const onVisible = () => { if (document.visibilityState === 'visible') void reread() }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [idle, load])
+  }, [idle, reread])
 
   // 바꾼 뒤에는 상세를 다시 읽고 나서야 다음 일을 받는다(옛 version 으로 두 번 보내지 않게)
   // 저장은 됐는데 다시 읽지 못했으면, 저장이 안 된 줄 알고 또 누르지 않게 따로 알린다
-  const reload = useCallback(() => load().then(() => setBehind(false), () => setBehind(true)), [load])
   const refresh = useCallback(async (message: string) => {
-    await reload()
+    await load().catch(() => setBehind('saved'))
     setNotice({ message, key: Date.now() })
-  }, [reload])
+  }, [load])
+  // 저장하고 나면 창을 연 단추가 없어지기도 한다. 그때는 키보드 초점을 바뀐 상태가 적힌 큰 칸으로 옮긴다
+  const saved = useRef(false)
+  const onDone = async (message: string) => { await refresh(message); saved.current = true; setDialog(null) }
+  useEffect(() => {
+    if (dialog || !saved.current) return
+    saved.current = false
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-region="status"]')?.focus()
+  }, [dialog])
   const act = async (work: () => Promise<unknown>, message: string) => {
     setBusy(true)
     setActionError(null)
@@ -88,29 +107,34 @@ export default function PurchaseDetailPage() {
     }
   }
 
+  const now = new Date()
+  const s = detail?.sessions.find((x) => x.id === picked) ?? null
+  const request = detail && s && requestState(s, detail.events)
+  // 센터가 확정하거나 바꾼 일정을 여기서 봤으니 목록의 '새로 확정된 일정'에서 내린다. 남기지 못해도 다음에 열 때 다시 한다
+  const canAssign = hasCap(state, 'session.assign')
+  const freshId = s && request && canAssign && isFresh(s, request) ? request.booked!.id : null
+  const shownId = s?.id
+  useEffect(() => { if (shownId && freshId) markSessionSeen(shownId, freshId).catch(() => {}) }, [shownId, freshId])
+
   if (error) return <ErrorBox message={errorText(error)} />
   if (!detail) return <Loading />
 
-  const now = new Date()
   const today = formatKstDate(now.toISOString())
   const a = detail.application
   const text = (k: string) => (typeof a?.[k] === 'string' ? (a[k] as string) : null)
   const name = text('client_name') ?? text('guardian_name') ?? detail.orderer?.name_masked ?? t('center.empty')
   const canManage = hasCap(state, 'purchase.manage')
   const canSession = hasCap(state, 'session.manage')
-  const canAssign = hasCap(state, 'session.assign')
   const block = requestBlock(a as Parameters<typeof requestBlock>[0])
   const submittedAt = a ? text('submitted_at') ?? detail.purchase.created_at : null
   const waited = dayDiff(formatKstDate(detail.purchase.paid_at ?? detail.purchase.created_at), today)
 
-  const s = detail.sessions.find((x) => x.id === picked) ?? focusSession(detail.sessions, now)
-  const request = s && requestState(s, detail.events)
   const due = request && requestDue(request, submittedAt, now)
   const center = centers.find((c) => c.id === s?.center_id) ?? null
   // 자주 쓰는 일은 단추로, 나머지는 더 보기에 둔다. 상담일이 지난 건의 상담 완료는 위 큰 칸에 있다
   const actions = s && canSession ? allowedActions(s.status) : []
   const more = actions.filter((x) => x !== 'reschedule' && !(x === 'complete' && s && isOver(s, now)))
-  const openAction = (x: SessionAction) => { setMenu(null); setDialog(x) }
+  const openDialog = (kind: Opened['kind']) => { setMenu(null); if (s) setDialog({ kind, session: s, note: request?.note ?? null }) }
   const live = detail.sessions.filter((x) => x.status !== 'cancelled')
 
   return (
@@ -121,16 +145,16 @@ export default function PurchaseDetailPage() {
         {s && <SessionStatusChip status={s.status} />}
         <Chip size="small" label={purchaseTypeLabel(detail.purchase.purchase_type)} color={detail.purchase.purchase_type ? 'default' : 'warning'} variant="outlined" />
         <Box sx={{ flexGrow: 1 }} />
-        {s?.status === 'requested' && canAssign && !block && <Button variant="outlined" onClick={() => setDialog('request')}>{t('request.change')}</Button>}
-        {actions.includes('reschedule') && <Button variant="outlined" onClick={() => setDialog('reschedule')}>{t('session.action.reschedule')}</Button>}
+        {s?.status === 'requested' && canAssign && !block && <Button variant="outlined" onClick={() => openDialog('request')}>{t('request.change')}</Button>}
+        {actions.includes('reschedule') && <Button variant="outlined" onClick={() => openDialog('reschedule')}>{t('session.action.reschedule')}</Button>}
         {more.length > 0 && <Button variant="outlined" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e: MouseEvent<HTMLElement>) => setMenu(e.currentTarget)}>{t('request.more')}</Button>}
         <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
-          {more.map((x) => <MenuItem key={x} onClick={() => openAction(x)}>{t(`request.menu.${x}` as CopyKey)}</MenuItem>)}
+          {more.map((x) => <MenuItem key={x} onClick={() => openDialog(x)}>{t(`request.menu.${x}` as CopyKey)}</MenuItem>)}
         </Menu>
       </Stack>
 
       {actionError && <Alert severity="error">{errorText(actionError)}</Alert>}
-      {behind && <Alert severity="warning" action={<Button size="small" color="inherit" onClick={() => void reload()}>{t('booking.reload')}</Button>}>{t('purchaseDetail.behind')}</Alert>}
+      {behind && <Alert severity="warning" action={<Button size="small" color="inherit" onClick={() => void reread()}>{t('booking.reload')}</Button>}>{t(`purchaseDetail.behind.${behind}`)}</Alert>}
       {detail.purchase.purchase_type === null && canManage && (
         <Alert severity="info" action={
           <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
@@ -165,9 +189,9 @@ export default function PurchaseDetailPage() {
       {s && request && (
         <>
           <StatusSlot session={s} request={request} center={center} due={due ?? null} block={block} nudgeDays={waited >= APPLICATION_NUDGE_DAYS ? waited : null}
-            canAssign={canAssign} canManage={canSession} onRequest={() => setDialog('request')} onComplete={() => setDialog('complete')} now={now} />
+            canAssign={canAssign} canManage={canSession} onRequest={() => openDialog('request')} onComplete={() => openDialog('complete')} now={now} />
           {s.status === 'requested' && <NoticeBox sessionId={s.id} due={due ?? null} />}
-          {(s.status === 'requested' || s.status === 'confirmed') && <CenterNote key={s.id} sessionId={s.id} note={request.note} canWrite={canAssign} onChanged={refresh} />}
+          {(s.status === 'requested' || s.status === 'confirmed') && <CenterNote note={request.note} canWrite={canAssign} onOpen={() => openDialog('note')} />}
           <StepLine steps={bookingSteps({ session: s, request, submittedAt, tests: detail.tests }, now)} />
         </>
       )}
@@ -196,14 +220,13 @@ export default function PurchaseDetailPage() {
         </Box>
       </Stack>
 
-      {s && dialog === 'request' && (
-        <RequestDialog session={s} centers={centers} wish={wishText({ preferred_schedule: text('preferred_schedule'), preferred_method: text('preferred_method') }, s.seq)}
-          residence={text('residence')} product={detail.purchase.product_name ?? text('test_name')} onClose={() => setDialog(null)} onDone={async (m) => { await refresh(m); setDialog(null) }}
-          onReload={() => { setDialog(null); void reload() }} />
+      {dialog?.kind === 'request' && (
+        <RequestDialog session={dialog.session} sentBack={!!requestState(dialog.session, detail.events).stopped?.byCenter} guardian={!!(text('guardian_name') || text('guardian_phone'))} centers={centers} wish={wishText({ preferred_schedule: text('preferred_schedule'), preferred_method: text('preferred_method') }, dialog.session.seq)}
+          residence={text('residence')} product={detail.purchase.product_name ?? text('test_name')} onClose={() => setDialog(null)} onDone={onDone}
+          onReload={() => { setDialog(null); void reread() }} />
       )}
-      {s && dialog && dialog !== 'request' && (
-        <SessionActionDialog session={s} action={dialog} onClose={() => setDialog(null)} onDone={async (m) => { await refresh(m); setDialog(null) }} />
-      )}
+      {dialog?.kind === 'note' && <NoteDialog session={dialog.session} note={dialog.note} onClose={() => setDialog(null)} onDone={onDone} />}
+      {dialog && dialog.kind !== 'request' && dialog.kind !== 'note' && <SessionActionDialog session={dialog.session} action={dialog.kind} onClose={() => setDialog(null)} onDone={onDone} />}
       {notice && <Toast key={notice.key} message={notice.message} open onClose={() => setNotice(null)} />}
     </Stack>
   )

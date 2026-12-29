@@ -1,8 +1,8 @@
 import { assertEquals } from '@std/assert'
-import { bookingSteps, byNearness, callsText, focusSession, isOver, nearness, noticeText, requestDue, requestState, wishText, type RequestEvent, type RequestSession } from './request.ts'
+import { bookingSteps, byNearness, callsText, focusSession, isFresh, isOver, nearness, noticeText, requestDue, requestState, wishText, type RequestEvent, type RequestSession } from './request.ts'
 
 const NOW = new Date('2026-12-29T10:00:00+09:00')
-const session = (over: Partial<RequestSession> = {}): RequestSession => ({ id: 's', seq: 1, status: 'requested', center_id: 'a', scheduled_at: null, ...over })
+const session = (over: Partial<RequestSession> = {}): RequestSession => ({ id: 's', seq: 1, status: 'requested', center_id: 'a', scheduled_at: null, duration_min: null, ...over })
 let id = 0
 const ev = (kind: RequestEvent['kind'], over: Partial<RequestEvent> = {}): RequestEvent =>
   ({ id: ++id, session_id: 's', at: '2026-12-28T10:00:00+09:00', kind, to_status: null, to_center: 'a', undo_of: null, note: null, by_center: false, ...over })
@@ -35,9 +35,14 @@ Deno.test('요청 상황: 센터에 남긴 말은 마지막에 쓴 것이고, �
 Deno.test('요청 상황: 확정과 멈춘 이유, 한 번 확정한 건은 처음 연락이 아니다', () => {
   const ok = ev('status_changed', { to_status: 'confirmed', by_center: true, at: '2026-12-29T09:30:00+09:00' })
   const booked = requestState(session({ status: 'confirmed' }), [sent(), ok])
-  assertEquals([booked.booked, booked.firstContact], [{ id: ok.id, at: '2026-12-29T09:30:00+09:00', byCenter: true }, false])
+  assertEquals([booked.booked, booked.firstContact], [{ id: ok.id, at: '2026-12-29T09:30:00+09:00', byCenter: true, moved: false }, false])
   const moved = ev('rescheduled', { to_status: 'confirmed' })
-  assertEquals(requestState(session({ status: 'confirmed' }), [ok, moved]).booked?.id, moved.id)
+  const after = requestState(session({ status: 'confirmed' }), [ok, moved])
+  assertEquals([after.booked?.id, after.booked?.moved], [moved.id, true])
+  // 센터가 확정한 일정은 열어 보기 전까지 새 일정이고, 센터가 또 바꾸면 다시 새 일정이다. 인싸이트가 한 것은 아니다
+  const fresh = (r: typeof booked, seen: number | null, status: 'confirmed' | 'completed' = 'confirmed') => isFresh({ status, seen }, r)
+  const again = requestState(session({ status: 'confirmed' }), [ok, ev('rescheduled', { to_status: 'confirmed', by_center: true })])
+  assertEquals([fresh(booked, null), fresh(booked, ok.id), fresh(again, ok.id), fresh(after, null), fresh(booked, null, 'completed')], [true, false, true, false, false])
   const no = ev('status_changed', { to_status: 'unable', note: '맡을 상담사가 없어요', by_center: true })
   assertEquals(requestState(session({ status: 'unable' }), [sent(), no]).stopped, { at: '2026-12-28T10:00:00+09:00', reason: '맡을 상담사가 없어요', byCenter: true })
   assertEquals(requestDue(booked, '2026-12-28T10:00:00+09:00', NOW), null)
@@ -67,6 +72,11 @@ Deno.test('먼저 보일 회차: 다시 요청할 것, 상담일이 지난 것, 
   const b = session({ id: '2', seq: 2, status: 'unable' })
   const old = session({ id: '3', seq: 3, status: 'confirmed', scheduled_at: '2026-12-28T19:00:00+09:00' })
   assertEquals([focusSession([a, b, old], NOW)?.id, focusSession([a, old], NOW)?.id, focusSession([a], NOW)?.id, focusSession([], NOW)], ['2', '3', '1', null])
+  const all = (...st: RequestSession['status'][]) => st.map((status, i) => session({ id: `${i + 1}`, seq: i + 1, status }))
+  assertEquals([focusSession(all('completed', 'unassigned'), NOW)?.id, focusSession(all('completed', 'completed', 'cancelled'), NOW)?.id, focusSession(all('cancelled', 'cancelled'), NOW)?.id], ['2', '2', '1'])
+  // 상담하는 중에는 끝난 것으로 보지 않는다. 길이가 없으면 한 시간
+  const going = (duration_min: number | null) => session({ status: 'confirmed', scheduled_at: new Date(NOW.getTime() - 90 * 60_000).toISOString(), duration_min })
+  assertEquals([going(120), going(90), going(null)].map((x) => isOver(x, NOW)), [false, true, true])
   assertEquals([isOver(old, NOW), isOver(a, NOW), isOver(b, NOW)], [true, false, false])
 })
 

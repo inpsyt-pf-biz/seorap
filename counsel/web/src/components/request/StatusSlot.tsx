@@ -22,7 +22,7 @@ const white = { bgcolor: tokens.surface[0], '&:hover': { bgcolor: tokens.surface
 function Panel({ look, label, main, sub, right }: { look: Look; label: string; main: string; sub?: ReactNode; right?: ReactNode }) {
   const c = LOOK[look]
   return (
-    <Box data-region="status" sx={{ borderRadius: tokens.radius.card, px: { xs: 2, md: 3 }, py: 2.25, display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 2, alignItems: { xs: 'stretch', md: 'center' }, bgcolor: c.bg, border: c.edge }}>
+    <Box data-region="status" role="group" aria-label={label} tabIndex={-1} sx={{ outline: 0, borderRadius: tokens.radius.card, px: { xs: 2, md: 3 }, py: 2.25, display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 2, alignItems: { xs: 'stretch', md: 'center' }, bgcolor: c.bg, border: c.edge }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="body2" sx={{ color: c.sub }}>{label}</Typography>
         <Typography sx={{ fontWeight: 700, fontSize: look === 'done' ? { xs: 22, md: 28 } : 22, lineHeight: 1.35, color: c.main }}>{tidyWhen(main)}</Typography>
@@ -52,7 +52,8 @@ type Props = {
 export default function StatusSlot({ session: s, request: r, center, due, block, nudgeDays, canAssign, canManage, onRequest, onComplete, now }: Props) {
   const name = center?.name ?? t('history.unknownCenter')
   const phone = center?.phone && (
-    <CopyButton variant="outlined" value={center.phone} done={t('request.phoneCopied', { phone: center.phone })} failed={t('request.copyFailed')} sx={white}>{center.phone}</CopyButton>
+    <CopyButton variant="outlined" value={center.phone} done={t('request.phoneCopied', { phone: center.phone })} failed={t('centerApp.phoneCopyFailed')}
+      aria-label={t('request.centerPhoneCopy', { phone: center.phone, center: name })} sx={white}>{t('request.centerPhone', { phone: center.phone })}</CopyButton>
   )
 
   if (s.status === 'unassigned') {
@@ -84,7 +85,12 @@ export default function StatusSlot({ session: s, request: r, center, due, block,
     )
   }
   if (s.status === 'unable') {
-    const why = [r.stopped?.reason && t('request.reason', { reason: r.stopped.reason }), due && (due.late ? t('request.dueLate') : t('request.dueStays', { date: due.date }))].filter(Boolean).join('. ')
+    const why = (
+      <>
+        {r.stopped?.reason && <Box sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{t('request.reason', { reason: r.stopped.reason })}</Box>}
+        {due && (due.late ? t('request.dueLate') : t('request.dueStays', { date: due.date }))}
+      </>
+    )
     return <Panel look="stop" label={t(r.stopped?.byCenter ? 'request.declined' : 'request.unable', { center: name })} main={block ? t('request.blockedMain') : t('request.again')} sub={block ? requestBlockText(block) : why}
       right={canAssign && !block && <Button variant="contained" onClick={onRequest}>{t('request.openAgain')}</Button>} />
   }

@@ -44,6 +44,7 @@ function fixture(): Tables {
     naver_settlements: [],
     sessions: [session('s1', 'p1', 'requested', MAUM), session('s2', 'p2', 'unassigned', null), session('s3', 'p3', 'confirmed', MAUM, 2), session('s4', 'p3', 'completed', MAUM, 1)],
     session_events: [{ id: 1, session_id: 's1', at: '2026-10-02T00:00:00+00:00', actor: ADMIN, kind: 'assigned', from_status: 'unassigned', to_status: 'requested' }],
+    session_seen: [],
     purchase_notes: [],
     purchase_tests: [
       { id: 't2', purchase_id: 'p1', unit_no: 2, test_name: 'B', exam_status: 'unused', created_at: '2026-10-01T00:00:00+00:00' },
@@ -131,12 +132,22 @@ describe('쓰기: SQL 함수와 같은 규칙', () => {
     expect(db.tables.sessions.find((s) => s.id === 's1')).toMatchObject({ status: 'requested', center_id: MAUM })
   })
 
+  it('열어 본 일정: 더 뒤의 기록만 남고, 목록과 상세가 같은 값을 읽는다', async () => {
+    db.tables.session_events.push({ id: 2, session_id: 's3', at: '2026-10-03T00:00:00+00:00', actor: ADMIN, kind: 'status_changed', to_status: 'confirmed', to_center: MAUM }, { id: 3, session_id: 's3', at: '2026-10-04T00:00:00+00:00', actor: ADMIN, kind: 'rescheduled', to_status: 'confirmed', to_center: MAUM })
+    await api.markSessionSeen('s3', 3)
+    await api.markSessionSeen('s3', 2)
+    await expect(api.markSessionSeen('s1', 3)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const listed = (await api.listPurchases()).find((r) => r.id === 'p3')!.sessions.find((s) => s.id === 's3')!
+    expect([listed.seen, listed.events.map((e) => [e.id, e.by_center])]).toEqual([3, [[2, false], [3, false]]])
+    expect((await api.getPurchaseDetail('p3')).sessions.map((s) => [s.id, s.seen])).toEqual([['s4', null], ['s3', 3]])
+  })
+
   it('센터에 남긴 말: 요청했거나 확정된 상담에만, 비우면 지운 것이 되고 회차의 version 은 그대로다', async () => {
-    await api.setCenterNote('s1', ' 주차 안내 ')
-    await api.setCenterNote('s3', ' ')
+    await api.setCenterNote('s1', MAUM, ' 주차 안내 ')
+    await api.setCenterNote('s3', MAUM, ' ')
     expect(db.tables.session_events.slice(1).map((e) => [e.session_id, e.kind, e.to_center, e.note])).toEqual([['s1', 'center_note', MAUM, '주차 안내'], ['s3', 'center_note', MAUM, null]])
     expect(db.tables.sessions.find((s) => s.id === 's1')!.version).toBe(1)
-    for (const id of ['s2', 's4']) await expect(api.setCenterNote(id, '말')).rejects.toMatchObject({ code: 'INVALID_TRANSITION' })
+    for (const id of ['s2', 's4']) await expect(api.setCenterNote(id, MAUM, '말')).rejects.toMatchObject({ code: 'INVALID_TRANSITION' })
   })
 
   it('예약 확정 → 변경 → 상담 완료. 일시·사유가 없거나 상태가 맞지 않으면 거부', async () => {

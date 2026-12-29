@@ -5,12 +5,9 @@ import { locationLabel, modesLabel, type Center } from '@counsel-core/centers.ts
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError } from '@counsel-core/errors.ts'
 import { requestBlockText } from '@counsel-core/purchases.ts'
-import { byNearness, nearness } from '@counsel-core/request.ts'
+import { CENTER_SEES_LATER, byNearness, centerSees, nearness } from '@counsel-core/request.ts'
 import { assignSessions, type SessionDetail } from '../../lib/api'
 import { tokens } from '../../theme/admin'
-
-const SEES: CopyKey[] = ['request.sees.contact', 'request.sees.call', 'request.sees.wish']
-const SEES_LATER: CopyKey[] = ['request.sees.reason', 'request.sees.together', 'request.sees.expectation']
 
 function SeesBox({ title, rows, later }: { title: CopyKey; rows: string[]; later?: boolean }) {
   return (
@@ -26,6 +23,10 @@ function SeesBox({ title, rows, later }: { title: CopyKey; rows: string[]; later
 
 type Props = {
   session: SessionDetail
+  // 센터가 직접 맡기 어렵다고 해서 멈춘 상담인지(인싸이트가 상담 불가로 바꾼 것과 가른다)
+  sentBack: boolean
+  // 신청서에 보호자가 있는지
+  guardian: boolean
   centers: Center[]
   // 고객이 원하는 때 한 줄, 사는 곳, 상품 이름
   wish: string | null
@@ -37,7 +38,7 @@ type Props = {
 }
 
 // 센터를 골라 예약을 요청한다. 고객이 원하는 때를 보면서 고르고, 센터에 무엇이 보이는지 확인한 뒤 보낸다
-export default function RequestDialog({ session: s, centers, wish, residence, product, onClose, onDone, onReload }: Props) {
+export default function RequestDialog({ session: s, sentBack, guardian, centers, wish, residence, product, onClose, onDone, onReload }: Props) {
   const [centerId, setCenterId] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -48,7 +49,7 @@ export default function RequestDialog({ session: s, centers, wish, residence, pr
   const current = centers.find((c) => c.id === s.center_id)
   // 지금 요청한 센터는 고를 수 없다. 맡기 어렵다고 한 센터는 다시 고를 수 있지만 맨 아래에 둔다
   const list = byNearness(centers.filter((c) => c.status === 'active' && !(changing && c.id === s.center_id)), residence)
-  const declined = (c: Center) => s.status === 'unable' && c.id === s.center_id
+  const declined = (c: Center) => sentBack && c.id === s.center_id
   const options = [...list.filter((c) => !declined(c)), ...list.filter(declined)]
   const picked = options.find((c) => c.id === centerId)
 
@@ -110,8 +111,8 @@ export default function RequestDialog({ session: s, centers, wish, residence, pr
             </RadioGroup>
           </Box>
           <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1.5 }}>
-            <SeesBox title="request.sees" rows={[...SEES.map((k) => t(k)), ...(product ? [product] : [])]} />
-            <SeesBox title="request.seesLater" rows={SEES_LATER.map((k) => t(k))} later />
+            <SeesBox title="request.sees" rows={[...centerSees({ seq: s.seq, guardian }), ...(product ? [product] : [])]} />
+            <SeesBox title="request.seesLater" rows={CENTER_SEES_LATER.map((r) => t(r.key))} later />
           </Stack>
           <TextField label={t('request.noteOptional')} helperText={t('request.noteHelp')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
         </Stack>

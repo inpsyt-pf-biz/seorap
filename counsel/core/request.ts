@@ -1,13 +1,13 @@
 // 센터에 보낸 예약 요청이 지금 어떻게 되고 있는지. 인싸이트 화면은 상담 기록(session_events)을 읽어 여기서 계산하고,
 // 센터 화면은 같은 규칙의 DB 함수(_center_request_event, _center_note, _missed_calls, _first_contact)가 계산해 보낸다. tests/centerAccount.test.ts 가 두 답을 견준다
-import { callWhen, contactBy, isoDayText, preferredMethodText, splitSchedule, testDue } from './booking.ts'
+import { DEFAULT_DURATION, callWhen, contactBy, isoDayText, preferredMethodText, splitSchedule, testDue } from './booking.ts'
 import { REGIONS, type Center } from './centers.ts'
 import { t, type CopyKey } from './copy.ko.ts'
 import { examSummary } from './exams.ts'
-import { mainSession, type SessionStatus, type SessionSummary } from './purchases.ts'
+import type { SessionStatus, SessionSummary } from './purchases.ts'
 import { shownEvents, type SessionEvent } from './sessions.ts'
 
-export type RequestSession = { id: string; seq: number; status: SessionStatus; center_id: string | null; scheduled_at: string | null }
+export type RequestSession = { id: string; seq: number; status: SessionStatus; center_id: string | null; scheduled_at: string | null; duration_min: number | null }
 // by_center: 그 센터 계정이 남긴 기록인지(인싸이트가 대신 확정하거나 상담 불가로 바꾼 것과 가른다)
 export type RequestEvent = Pick<SessionEvent, 'id' | 'session_id' | 'at' | 'kind' | 'to_status' | 'to_center' | 'undo_of' | 'note'> & { by_center: boolean }
 
@@ -20,7 +20,7 @@ export type RequestState = {
   // 고객에게 처음 연락하는 건인지. 연락 기한은 이때만 있다
   firstContact: boolean
   // 일정을 확정했거나 마지막으로 바꾼 기록
-  booked: { id: number; at: string; byCenter: boolean } | null
+  booked: { id: number; at: string; byCenter: boolean; moved: boolean } | null
   // 상담 불가나 취소로 멈춘 때와 이유
   stopped: { at: string; reason: string | null; byCenter: boolean } | null
 }
@@ -38,7 +38,7 @@ export function requestState(s: RequestSession, all: RequestEvent[]): RequestSta
     missedCalls: missed.length,
     missedAt: missed.at(-1)?.at ?? null,
     firstContact: s.seq === 1 && !events.some((e) => e.to_status === 'confirmed'),
-    booked: booked ? { id: booked.id, at: booked.at, byCenter: booked.by_center } : null,
+    booked: booked ? { id: booked.id, at: booked.at, byCenter: booked.by_center, moved: booked.kind === 'rescheduled' } : null,
     stopped: stopped ? { at: stopped.at, reason: stopped.note, byCenter: stopped.by_center } : null,
   }
 }
@@ -51,9 +51,13 @@ export const requestDue = (r: RequestState, submittedAt: string | null, now: Dat
 export const callsText = (r: Pick<RequestState, 'missedCalls' | 'missedAt'>, now: Date): string =>
   r.missedCalls && r.missedAt ? `${t('call.count', { n: r.missedCalls })}. ${callWhen(r.missedAt, now)}` : t('request.noCall')
 
-// 상담일이 지나 상담 완료를 눌러야 하는 건
-export const isOver = (s: Pick<RequestSession, 'status' | 'scheduled_at'>, now: Date): boolean =>
-  s.status === 'confirmed' && !!s.scheduled_at && Date.parse(s.scheduled_at) < now.getTime()
+// 상담 시간이 끝나 상담 완료를 눌러야 하는 건. 길이를 남기지 않던 때의 예약은 한 시간으로 본다
+export const isOver = (s: Pick<RequestSession, 'status' | 'scheduled_at' | 'duration_min'>, now: Date): boolean =>
+  s.status === 'confirmed' && !!s.scheduled_at && Date.parse(s.scheduled_at) + (s.duration_min ?? DEFAULT_DURATION) * 60_000 <= now.getTime()
+
+// 센터가 확정하거나 바꾼 일정을 아직 아무도 열어 보지 않은 건. seen 은 열어 본 마지막 확정·변경 기록의 번호
+export const isFresh = (s: Pick<RequestSession, 'status'> & { seen: number | null }, r: Pick<RequestState, 'booked'>): boolean =>
+  s.status === 'confirmed' && !!r.booked?.byCenter && r.booked.id > (s.seen ?? 0)
 
 // 진행 다섯 단계. 끝난 것은 done, 지금 할 것은 now, 나머지는 todo. 검사는 예약보다 먼저 마칠 수 있어 순서를 따지지 않는다
 export const STEPS = ['application', 'request', 'confirm', 'exam', 'session'] as const
@@ -106,14 +110,34 @@ export function wishText(a: { preferred_schedule: string | null; preferred_metho
   return [wish, available === '상관없음' ? t('booking.anyTime') : available, preferredMethodText(a.preferred_method)].filter(Boolean).join(', ') || null
 }
 
+// 요청하기 전에 알려 주는, 센터가 보게 되는 내용. columns 는 센터에 보내는 칸(rpc_center_session)이고 tests/centerAccount.test.ts 가 빠진 칸이 없는지 본다
+type Sees = { key: CopyKey; columns: string[] }
+export const CENTER_SEES: Sees[] = [
+  { key: 'request.sees.contact', columns: ['client_name', 'client_phone', 'client_birth'] },
+  { key: 'request.sees.guardian', columns: ['guardian_name', 'guardian_phone'] },
+  { key: 'request.sees.call', columns: ['preferred_schedule'] },
+  { key: 'request.sees.wish', columns: ['preferred_schedule', 'preferred_method', 'availability'] },
+]
+export const CENTER_SEES_LATER: Sees[] = [
+  { key: 'request.sees.reason', columns: ['reason', 'counsel_field'] },
+  { key: 'request.sees.together', columns: ['together'] },
+  { key: 'request.sees.expectation', columns: ['expectation'] },
+  { key: 'request.sees.tests', columns: ['tests'] },
+]
+// 보호자는 신청서에 있을 때만, 희망 상담일은 첫 상담일 때만 보인다
+export const centerSees = (x: { seq: number; guardian: boolean }): string[] =>
+  CENTER_SEES.filter((r) => x.guardian || r.key !== 'request.sees.guardian').map((r) => t(r.key === 'request.sees.wish' && x.seq > 1 ? 'request.sees.free' : r.key))
+
 // 두레이나 문자로 센터에 알릴 글. 고객 이름은 넣지 않는다
 export const noticeText = (due: { date: string; late: boolean } | null, url: string): string =>
   `${t('request.notice')} ${due && !due.late ? t('request.noticeDue', { date: due.date }) : t('request.noticeSoon')} ${url}`
 
 export const stepLabel = (k: Step['key']): string => t(`step.${k}` as CopyKey)
 
-// 상세를 열 때 먼저 보일 회차: 다시 요청해야 하는 것, 상담일이 지난 것, 그다음은 아직 끝나지 않은 첫 회차
+// 상세를 열 때 먼저 보일 회차: 다시 요청해야 하는 것, 상담 시간이 끝난 것, 아직 끝나지 않은 첫 회차, 마지막에 마친 회차, 모두 취소했으면 첫 회차
 export function focusSession<T extends SessionSummary>(sessions: T[], now: Date): T | null {
   const list = [...sessions].sort((a, b) => a.seq - b.seq)
-  return list.find((s) => s.status === 'unable') ?? list.find((s) => isOver(s, now)) ?? (mainSession({ sessions: list }) as T | null)
+  return list.find((s) => s.status === 'unable') ?? list.find((s) => isOver(s, now))
+    ?? list.find((s) => s.status !== 'completed' && s.status !== 'cancelled')
+    ?? list.findLast((s) => s.status === 'completed') ?? list[0] ?? null
 }

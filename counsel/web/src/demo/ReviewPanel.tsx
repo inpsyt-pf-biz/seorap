@@ -45,7 +45,7 @@ const SECTIONS: Section[] = [
     ],
     items: [
       { id: '3a', q: 'review.q.3a' }, { id: '3b', q: 'review.q.3b', ph: 'review.ph.3b' }, { id: '3c', q: 'review.q.3c' },
-      { id: '3d', q: 'review.q.3d', ph: 'review.ph.3d' }, { id: '3e', q: 'review.q.3e' }, { id: '3f', q: 'review.q.3f', ph: 'review.ph.3f' },
+      { id: '3d', q: 'review.q.3d', ph: 'review.ph.3d' }, { id: '3e', q: 'review.q.3e' },
     ],
   },
 ]

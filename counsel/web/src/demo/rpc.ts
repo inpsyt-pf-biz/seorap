@@ -234,6 +234,17 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     return { assigned, skipped: ids.length - assigned - blocked.length, blocked }
   },
 
+  // 센터가 확정하거나 바꾼 일정을 열어 봤다고 남긴다. 더 뒤의 기록을 이미 봤으면 그대로 둔다
+  rpc_mark_session_seen(db, p) {
+    need(db, 'session.assign')
+    if (!tbl(db, 'session_events').some((e) => e.id === p.p_event_id && e.session_id === p.p_session_id)) fail('NOT_FOUND')
+    const seen = tbl(db, 'session_seen')
+    const x = seen.find((r) => r.session_id === p.p_session_id)
+    if (!x) seen.push({ session_id: p.p_session_id, event_id: p.p_event_id, seen_at: now(), seen_by: uid(db) })
+    else if ((x.event_id as number) < (p.p_event_id as number)) Object.assign(x, { event_id: p.p_event_id, seen_at: now(), seen_by: uid(db) })
+    return null
+  },
+
   // 요청을 보냈거나 확정된 상담에 센터가 볼 말을 남긴다. 비우면 지운 것이 된다
   rpc_set_center_note(db, p) {
     need(db, 'session.assign')
@@ -241,6 +252,7 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     if (tooLong(note, 500)) fail('INVALID_INPUT', 'note too long')
     const s = tbl(db, 'sessions').find((x) => x.id === p.p_session_id) ?? fail('NOT_FOUND')
     if (!['requested', 'confirmed'].includes(s.status as string)) fail('INVALID_TRANSITION')
+    if (s.center_id !== p.p_center_id) fail('VERSION_CONFLICT')
     addEvent(db, { session_id: s.id, kind: 'center_note', from_center: s.center_id, to_center: s.center_id, note })
     return tbl(db, 'session_events').at(-1)!.id
   },

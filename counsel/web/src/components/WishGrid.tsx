@@ -25,9 +25,10 @@ export default function WishGrid({ cells }: { cells: LedgerAvailability['cells']
           <tr key={d}>
             <Box component="th" scope="row" sx={{ fontSize: 14, fontWeight: 400, textAlign: 'left', whiteSpace: 'nowrap' }}>{d}</Box>
             {slots.map((s) => {
-              const on = cells.find((c) => c.day === d && c.slot === s)
-              return on
-                ? <Box key={s} component="td" sx={{ ...cell, fontWeight: 600, bgcolor: tokens.teal[100], color: tokens.teal[700], border: `1px solid ${tokens.brand[300]}` }}>{on.hours || t('phone.freeDay')}</Box>
+              // 이름이 같은 시간대를 둘 이상 고를 수 있어(오후 12~15시, 오후 15~18시) 한 칸에 모두 적는다
+              const on = cells.filter((c) => c.day === d && c.slot === s)
+              return on.length > 0
+                ? <Box key={s} component="td" sx={{ ...cell, fontWeight: 600, bgcolor: tokens.teal[100], color: tokens.teal[700], border: `1px solid ${tokens.brand[300]}` }}>{on.map((c) => c.hours).filter(Boolean).join(', ') || t('phone.freeDay')}</Box>
                 : <Box key={s} component="td" sx={{ ...cell, color: 'text.secondary', bgcolor: tokens.surface[50], border: `1px solid ${tokens.surface[200]}` }}>-</Box>
             })}
           </tr>

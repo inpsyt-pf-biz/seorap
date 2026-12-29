@@ -2,18 +2,19 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, ButtonBase, Dialog, InputBase, Stack, Typography } from '@mui/material'
 import SearchIcon from '@mui/icons-material/Search'
+import { GROUPS, groupLabel } from '@counsel-core/board.ts'
 import type { Center } from '@counsel-core/centers.ts'
 import { matchPurchase, matchText } from '@counsel-core/commandSearch.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import type { FormTemplateRow } from '@counsel-core/forms.ts'
-import { STAGES, STAGE_TODO, STAGE_UNASSIGNED, clientLabel, contactLabel, type PurchaseRow } from '@counsel-core/purchases.ts'
+import { clientLabel, contactLabel, type PurchaseRow } from '@counsel-core/purchases.ts'
 import { listCenters, listFormTemplates, listPurchases } from '../lib/api'
 import { usePageCommandList, type Command } from '../shell/commands'
 import { hasCap, useSession } from '../shell/session'
 import { tokens } from '../theme/admin'
 
 // Ctrl+K(맥은 ⌘K) 또는 / 로 여는 명령 팔레트. 구매 건(이름·연락처·상품주문번호), 협력센터, 신청서 템플릿을 찾고,
-// 화면 이동·구매 건 보기(할 일, 단계)·지금 화면의 명령(기간, 탭)을 실행한다. 목록은 처음 열 때 한 번 읽는다.
+// 화면 이동·구매 건 묶음 보기·지금 화면의 명령(탭)을 실행한다. 목록은 처음 열 때 한 번 읽는다.
 const MAX = { purchases: 6, centers: 4, forms: 3 } as const
 const BASE = '/admin/counsel'
 
@@ -45,10 +46,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
 
   const go = (to: string) => () => navigate(to)
   const views: Command[] = useMemo(() => [
-    { id: 'view-todo', label: t('palette.view', { name: t('purchases.col.todo') }), keywords: '할일 todo', run: go(`${BASE}/purchases?stage=${STAGE_TODO}`) },
-    ...STAGES.map((s) => ({ id: `view-${s}`, label: t('palette.view', { name: t(`purchases.stage.${s}` as CopyKey) }), run: go(`${BASE}/purchases?stage=${s}`) })),
-    { id: 'view-unassigned', label: t('palette.view', { name: t('progressCell.unassigned') }), keywords: '미배정 센터 배정', run: go(`${BASE}/purchases?stage=${STAGE_UNASSIGNED}`) },
-    { id: 'view-unable', label: t('palette.view', { name: t('session.status.unable') }), keywords: '불가 다시 배정', run: go(`${BASE}/purchases?stage=booking:unable`) },
+    ...GROUPS.map((g) => ({ id: `view-${g}`, label: t('palette.view', { name: groupLabel(g) }), keywords: g === 'todo' ? '할일 todo 미배정 상담 불가' : undefined, run: go(`${BASE}/purchases?group=${g}`) })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [])
   const places: Command[] = useMemo(() => [

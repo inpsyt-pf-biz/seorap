@@ -4,7 +4,7 @@ import { assert, assertEquals } from '@std/assert'
 import { createClient } from '@supabase/supabase-js'
 import postgres from 'postgres'
 import { requestBlock } from '../core/purchases.ts'
-import { requestState, type RequestEvent, type RequestSession } from '../core/request.ts'
+import { CENTER_SEES, CENTER_SEES_LATER, requestState, type RequestEvent, type RequestSession } from '../core/request.ts'
 import { SESSION_EVENT_COLUMNS } from '../core/sessions.ts'
 import { localEnv, localStatus, SEED_ACCOUNTS } from '../scripts/local.ts'
 
@@ -32,6 +32,7 @@ async function cleanup() {
     await tx`create temp table gone on commit drop as select id from counsel.purchases where purchase_memo = ${MARK}`
     await tx`create temp table gone_sessions on commit drop as select id from counsel.sessions where purchase_id in (select id from gone)`
     await tx`delete from counsel.center_access_log where session_ids && (select coalesce(array_agg(id), '{}') from gone_sessions)`
+    await tx`delete from counsel.session_seen where session_id in (select id from gone_sessions)`
     await tx`delete from counsel.session_events where session_id in (select id from gone_sessions)`
     for (const table of ['sessions', 'purchase_tests', 'purchase_notes', 'application_answers', 'application_sensitive', 'application_marketing', 'applications']) {
       await tx`delete from ${tx('counsel.' + table)} where purchase_id in (select id from gone)`
@@ -91,6 +92,15 @@ const DETAIL_COMMON = [...LIST_REQUESTED.filter((k) => !ONLY_REQUESTED.includes(
 const DETAIL_REQUESTED = [...DETAIL_COMMON, 'availability', ...ONLY_REQUESTED].sort()
 const DETAIL_COMPLETED = [...DETAIL_COMMON, 'counsel_field', 'expectation', 'reason', 'tests', 'together'].sort()
 const DETAIL_CONFIRMED = [...DETAIL_COMPLETED, 'availability'].sort()
+// 고객이 적은 내용이 아닌 칸: 회차와 진행 상황, 상품
+const PROGRESS = ['duration_min', 'events', 'id', 'method', 'note', 'product_name', 'scheduled_at', 'seq', 'seq_count', 'status', 'submitted_at', 'tests_locked', 'tests_pending', 'version', ...ONLY_REQUESTED]
+
+Deno.test('요청 창에 적은 센터에 보이는 내용이 실제로 보내는 칸과 같다', () => {
+  const columns = (list: typeof CENTER_SEES) => [...new Set(list.flatMap((r) => r.columns))].sort()
+  const personal = (all: string[]) => all.filter((k) => !PROGRESS.includes(k)).sort()
+  assertEquals(columns(CENTER_SEES), personal(DETAIL_REQUESTED))
+  assertEquals(columns([...CENTER_SEES, ...CENTER_SEES_LATER]), personal(DETAIL_CONFIRMED))
+})
 
 Deno.test({
   name: 'counsel 센터 공용 계정',
@@ -291,7 +301,7 @@ Deno.test({
 
       await t.step('센터에 남긴 말: 인싸이트가 요청 뒤에 고치면 목록과 상세에 마지막 말만 보이고, 고르던 시간은 그대로 확정된다', async () => {
         const s = await create()
-        const say = (who: typeof admin, note: string | null) => who.rpc('rpc_set_center_note', { p_session_id: s.id, p_note: note })
+        const say = (who: typeof admin, note: string | null, center = A) => who.rpc('rpc_set_center_note', { p_session_id: s.id, p_center_id: center, p_note: note })
         const notes = async () => [(await seen(one, s.id))!.note, (await detail(one, s.id)).data.note]
         assertEquals(code(await say(manager, '아직')), 'COUNSEL:INVALID_TRANSITION')
         await assign(manager, [s.id], A, '처음 말')
@@ -302,6 +312,8 @@ Deno.test({
         assertEquals((await say(manager, ' ')).error, null)
         assertEquals(await notes(), [null, null])
         assertEquals([code(await say(one, '말')), code(await say(nobody, '말')), code(await say(manager, '가'.repeat(501)))], ['COUNSEL:FORBIDDEN', 'COUNSEL:FORBIDDEN', 'COUNSEL:INVALID_INPUT'])
+        // 화면을 열어 둔 사이 센터가 바뀌었으면, 앞 센터에 하려던 말이 새 센터에 가지 않는다
+        assertEquals([code(await say(manager, '온담에 할 말', B)), await notes()], ['COUNSEL:VERSION_CONFLICT', [null, null]])
         assertEquals((await book(one, s.id, { p_version: version })).error, null)
         assertEquals((await say(manager, '확정 뒤 말')).error, null)
         assertEquals((await detail(one, s.id)).data.note, '확정 뒤 말')
@@ -312,10 +324,24 @@ Deno.test({
         assertEquals((await detail(two, moved.id)).data.note, null)
       })
 
+      await t.step('열어 본 일정: 인싸이트만 남기고, 앞의 기록으로 되돌아가지 않으며, 회차의 version 은 그대로다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        assertEquals((await book(one, s.id)).error, null)
+        const version = await versionOf(s.id)
+        const [first, last] = (await sql<{ id: number }[]>`select id::int from counsel.session_events where session_id = ${s.id} order by id`).slice(-2).map((e) => e.id)
+        const mark = (who: typeof admin, event: number, session = s.id) => who.rpc('rpc_mark_session_seen', { p_session_id: session, p_event_id: event })
+        const seenEvent = async () => (await manager.from('session_seen').select('event_id').eq('session_id', s.id).maybeSingle()).data?.event_id ?? null
+        assertEquals([code(await mark(one, last)), code(await mark(nobody, last)), (await mark(anon, last)).error?.code], ['COUNSEL:FORBIDDEN', 'COUNSEL:FORBIDDEN', '42501'])
+        assertEquals([code(await mark(manager, last, (await create()).id)), await seenEvent()], ['COUNSEL:NOT_FOUND', null])
+        assertEquals([(await mark(manager, last)).error, await seenEvent()], [null, last])
+        assertEquals([(await mark(admin, first)).error, await seenEvent(), await versionOf(s.id)], [null, last, version])
+      })
+
       await t.step('인싸이트 화면의 계산(core/request.ts)이 센터에 보내는 답과 같다', async () => {
         const members = (await manager.from('center_members').select('user_id, center_id')).data!
         const compare = async (who: typeof admin, id: string) => {
-          const s = (await manager.from('sessions').select('id, seq, status, center_id, scheduled_at').eq('id', id).single()).data as RequestSession
+          const s = (await manager.from('sessions').select('id, seq, status, center_id, scheduled_at, duration_min').eq('id', id).single()).data as RequestSession
           const events = (await manager.from('session_events').select(SESSION_EVENT_COLUMNS).eq('session_id', id)).data as unknown as (RequestEvent & { actor: string })[]
           const r = requestState(s, events.map((e) => ({ ...e, by_center: members.some((m) => m.user_id === e.actor && m.center_id === e.to_center) })))
           const d = (await detail(who, id)).data
@@ -327,7 +353,7 @@ Deno.test({
         await assign(manager, [s.id], A, '처음 말')
         await missed(one, s.id)
         await undo(one, s.id, (await missed(one, s.id)).data as number)
-        await manager.rpc('rpc_set_center_note', { p_session_id: s.id, p_note: '고친 말' })
+        await manager.rpc('rpc_set_center_note', { p_session_id: s.id, p_center_id: A, p_note: '고친 말' })
         assertEquals((await compare(one, s.id)).missedCalls, 1)
         await assign(manager, [s.id], B)
         assertEquals((await compare(two, s.id)).missedCalls, 0)

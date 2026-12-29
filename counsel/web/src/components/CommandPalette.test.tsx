@@ -26,7 +26,7 @@ function Where() {
   return <output data-testid="where">{l.pathname + l.search}</output>
 }
 function PageWithCommand({ onRun }: { onRun: () => void }) {
-  usePageCommands(() => [{ id: 'x', label: '기간: 최근 7일', run: onRun }], [])
+  usePageCommands(() => [{ id: 'x', label: '구글시트 가져오기', run: onRun }], [])
   return null
 }
 
@@ -46,8 +46,8 @@ function setup(onRun = vi.fn()) {
 describe('CommandPalette', () => {
   it('비어 있으면 이 화면 명령·보기·이동, 연락처 숫자로 구매 건을 찾아 Enter 로 연다', async () => {
     const { input, onClose } = setup()
-    expect(screen.getByText('기간: 최근 7일')).toBeTruthy()
-    expect(screen.getByText('할 일 보기')).toBeTruthy()
+    expect(screen.getByText('구글시트 가져오기')).toBeTruthy()
+    expect(screen.getByText('내가 할 일 보기')).toBeTruthy()
     fireEvent.change(input, { target: { value: '3307' } })
     expect(await screen.findByText('김예시 · 010-4821-3307')).toBeTruthy()
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -59,11 +59,11 @@ describe('CommandPalette', () => {
     const { input, onRun } = setup()
     fireEvent.change(input, { target: { value: '마음숲' } })
     expect(await screen.findByText('마음숲 상담센터')).toBeTruthy()
-    fireEvent.change(input, { target: { value: '기간' } })
+    fireEvent.change(input, { target: { value: '구글시트' } })
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onRun).toHaveBeenCalled()
     fireEvent.change(input, { target: { value: '할 일' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(screen.getByTestId('where').textContent).toBe('/admin/counsel/purchases?stage=__todo__')
+    expect(screen.getByTestId('where').textContent).toBe('/admin/counsel/purchases?group=todo')
   })
 })

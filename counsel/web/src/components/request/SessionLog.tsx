@@ -1,13 +1,15 @@
 import { Box, Typography } from '@mui/material'
-import { bookingWhen, visitText } from '@counsel-core/booking.ts'
+import { sessionSpan, visitText } from '@counsel-core/booking.ts'
 import type { Center } from '@counsel-core/centers.ts'
-import { t } from '@counsel-core/copy.ko.ts'
+import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { shownEvents } from '@counsel-core/sessions.ts'
 import type { LoggedEvent } from '../../lib/api'
 import { H2, Sub } from '../center/ui'
 
 type Props = { events: LoggedEvent[]; centers: Center[]; names: Record<string, string> }
 type Line = { text: string; more?: string | null }
+// 들어온 길은 기록의 메모로 가른다. 메모가 없으면 구글시트다
+const IMPORTED: Record<string, CopyKey> = { '네이버 주문': 'log.imported.naver', '서랍 신청서': 'log.imported.seorap' }
 
 // 상담 한 회차에 있었던 일을 최근 것부터 보인다. 센터가 한 일은 센터가, 나머지는 누가 했는지 이름을 붙인다
 export default function SessionLog({ events: all, centers, names }: Props) {
@@ -26,7 +28,7 @@ export default function SessionLog({ events: all, centers, names }: Props) {
     const by = e.by_center ? 'center' : 'hq'
     switch (e.kind) {
       case 'created': return { text: t('log.created') }
-      case 'imported': return { text: t('log.imported') }
+      case 'imported': return { text: t((e.note && IMPORTED[e.note]) || 'log.imported') }
       case 'assigned': return { text: t('log.requested', { center: center(e.to_center) }), more: e.note }
       case 'reassigned': return { text: e.from_center === e.to_center ? t('log.requested', { center: center(e.to_center) }) : t('log.moved', { from: center(e.from_center), to: center(e.to_center) }), more: e.note }
       case 'center_note': return { text: t(e.note ? 'log.note' : 'log.noteCleared'), more: e.note }
@@ -53,7 +55,7 @@ export default function SessionLog({ events: all, centers, names }: Props) {
         const who = e.by_center ? null : e.actor ? names[e.actor] : t('history.system')
         return (
           <Box key={e.id} sx={{ pt: 1.25 }}>
-            <Sub sx={{ fontSize: 13 }}>{[bookingWhen(e.at), who].filter(Boolean).join(', ')}</Sub>
+            <Sub sx={{ fontSize: 13 }}>{[sessionSpan(e.at, null), who].filter(Boolean).join(', ')}</Sub>
             <Typography variant="body2" sx={{ fontWeight: 500 }}>{text}</Typography>
             {more && <Sub sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{more}</Sub>}
           </Box>

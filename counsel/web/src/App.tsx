@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { t } from '@counsel-core/copy.ko.ts'
 import { ErrorBox, Loading } from './components/PageState'
 import LoginPage from './pages/LoginPage'
@@ -52,6 +52,12 @@ function SignedInOnly({ children }: { children: ReactNode }) {
   return state.status === 'signedOut' ? <Navigate to="/login" replace /> : children
 }
 
+// 다른 구매 건으로 옮기면 열어 둔 창과 고른 회차까지 새로 시작한다. 앞 고객에게 하려던 일이 다음 고객에게 가지 않게 한다
+function PurchaseRoute() {
+  const { id } = useParams()
+  return <PurchaseDetailPage key={id} />
+}
+
 export default function App() {
   return (
     <Routes>
@@ -66,7 +72,7 @@ export default function App() {
         <Route path="purchases" element={<PurchasesListPage />} />
         <Route path="purchases/new" element={<RequireCap cap="purchase.manage"><PurchaseFormPage /></RequireCap>} />
         <Route path="purchases/inbox" element={<InboxPage />} />
-        <Route path="purchases/:id" element={<PurchaseDetailPage />} />
+        <Route path="purchases/:id" element={<PurchaseRoute />} />
         {/* 신청서 템플릿(서랍 B2): 담당자도 보기는 되고, 편집·게시·연결은 화면과 DB가 관리자만 허용한다 */}
         <Route path="forms" element={<FormsListPage />} />
         <Route path="forms/links" element={<FormLinksPage />} />

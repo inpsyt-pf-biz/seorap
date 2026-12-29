@@ -32,10 +32,10 @@ describe('들어가는 길', () => {
     expect(screen.getByRole('button', { name: '로그인' })).toBeTruthy()
   })
   it('로그인하면 열려던 주소로 거르기 값까지 그대로 돌아간다', () => {
-    const { rerender } = open('/admin/counsel/purchases?stage=__todo__', { status: 'signedOut' })
+    const { rerender } = open('/admin/counsel/purchases?group=todo', { status: 'signedOut' })
     expect(address()).toBe('/login')
     rerender(app('/', ready(true)))
-    expect(address()).toBe('/admin/counsel/purchases?stage=__todo__')
+    expect(address()).toBe('/admin/counsel/purchases?group=todo')
   })
   it('로그아웃을 눌러 나갔으면 다음 사람은 보던 상담이 아니라 첫 화면에서 시작한다', async () => {
     const { rerender } = open('/center/sessions/r1')

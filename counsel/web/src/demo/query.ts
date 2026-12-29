@@ -45,7 +45,11 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
     sessions: child('sessions', false, 'seq'),
   },
   naver_product_orders: { purchases: parentPurchase },
-  sessions: { purchases: parentPurchase },
+  sessions: {
+    purchases: parentPurchase,
+    session_events: { table: 'session_events', local: 'id', foreign: 'session_id', one: false },
+    session_seen: { table: 'session_seen', local: 'id', foreign: 'session_id', one: true },
+  },
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}T/

@@ -5,7 +5,7 @@ import type { SessionStatus } from './purchases.ts'
 export const SESSION_ACTIONS = ['confirm', 'reschedule', 'complete', 'unable', 'cancel'] as const
 export type SessionAction = (typeof SESSION_ACTIONS)[number]
 
-// 상태마다 할 수 있는 일(배정·다시 배정은 따로: ASSIGNABLE_STATUSES)
+// 상태마다 할 수 있는 일(센터에 요청하는 일은 따로: rpc_assign_sessions)
 export const ACTIONS_BY_STATUS: Record<SessionStatus, readonly SessionAction[]> = {
   unassigned: ['cancel'],
   requested: ['confirm', 'unable', 'cancel'],

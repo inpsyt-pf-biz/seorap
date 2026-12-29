@@ -3,7 +3,7 @@ import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, 
 import { t } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { noticeText } from '@counsel-core/request.ts'
-import { setCenterNote } from '../../lib/api'
+import { setCenterNote, type SessionDetail } from '../../lib/api'
 import { tokens } from '../../theme/admin'
 import CopyButton from '../CopyButton'
 
@@ -23,24 +23,23 @@ export function NoticeBox({ sessionId, due }: { sessionId: string; due: { date: 
   )
 }
 
-type Props = { sessionId: string; note: string | null; canWrite: boolean; onChanged: (message: string) => Promise<void> }
-
 // 센터에 남긴 말. 센터가 전화할 때 보는 화면에 그대로 나온다
-export default function CenterNote({ sessionId, note, canWrite, onChanged }: Props) {
-  const [open, setOpen] = useState(false)
+export default function CenterNote({ note, canWrite, onOpen }: { note: string | null; canWrite: boolean; onOpen: () => void }) {
   return (
     <Box sx={{ ...row, border: `1px solid ${tokens.surface[200]}` }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>{t('request.note')}</Typography>
         <Typography variant="body2" sx={note ? { fontWeight: 600, whiteSpace: 'pre-line', overflowWrap: 'anywhere' } : { color: 'text.secondary' }}>{note ?? t('request.noteNone')}</Typography>
       </Box>
-      {canWrite && <Button variant="outlined" onClick={() => setOpen(true)} sx={{ flexShrink: 0 }}>{t(note ? 'request.noteEdit' : 'request.noteOpen')}</Button>}
-      {open && <NoteDialog sessionId={sessionId} note={note} onClose={() => setOpen(false)} onDone={async (m) => { await onChanged(m); setOpen(false) }} />}
+      {canWrite && <Button variant="outlined" onClick={onOpen} sx={{ flexShrink: 0 }}>{t(note ? 'request.noteEdit' : 'request.noteOpen')}</Button>}
     </Box>
   )
 }
 
-function NoteDialog({ sessionId, note, onClose, onDone }: { sessionId: string; note: string | null; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+type NoteProps = { session: SessionDetail; note: string | null; onClose: () => void; onDone: (message: string) => Promise<void> }
+
+// 창을 연 때의 센터에만 남긴다. 그사이 센터가 바뀌었으면 저장되지 않는다. note 는 창을 연 때의 말이다
+export function NoteDialog({ session, note, onClose, onDone }: NoteProps) {
   const [text, setText] = useState(note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<CounselError | null>(null)
@@ -49,7 +48,7 @@ function NoteDialog({ sessionId, note, onClose, onDone }: { sessionId: string; n
     setBusy(true)
     setError(null)
     try {
-      await setCenterNote(sessionId, text)
+      await setCenterNote(session.id, session.center_id!, text)
       await onDone(t(text.trim() ? 'request.noteSaved' : 'request.noteCleared'))
     } catch (e) {
       setError(toCounselError(e))

@@ -6,7 +6,7 @@ import CopyButton from '../CopyButton'
 import { Field, H2, Sub } from '../center/ui'
 
 const Phone = ({ phone }: { phone: string }) => (
-  <CopyButton value={phone} variant="text" done={t('client.phoneCopied', { phone })} failed={t('request.copyFailed')} aria-label={t('centerApp.phoneCopy', { phone })}
+  <CopyButton value={phone} variant="text" done={t('client.phoneCopied', { phone })} failed={t('centerApp.phoneCopyFailed')} aria-label={t('centerApp.phoneCopy', { phone })}
     sx={{ px: 0.75, ml: -0.75, py: 0, minHeight: 28, fontSize: 'inherit', fontWeight: 600 }}>{phone}</CopyButton>
 )
 

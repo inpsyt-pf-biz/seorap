@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import type { Center } from '@counsel-core/centers.ts'
 import { CounselError } from '@counsel-core/errors.ts'
 import App from '../../../App'
-import { assignSessions, getPurchaseDetail, listCenters, setCenterNote, updateSession, type LoggedEvent, type PurchaseDetail, type SessionDetail } from '../../../lib/api'
+import WishGrid from '../../../components/WishGrid'
+import { assignSessions, getPurchaseDetail, listCenters, markSessionSeen, setCenterNote, updateSession, type LoggedEvent, type PurchaseDetail, type SessionDetail } from '../../../lib/api'
 import { SessionContext, type SessionState } from '../../../shell/session'
 
 vi.mock('../../../lib/api', async () => ({
@@ -20,7 +21,7 @@ const center = (id: string, name: string, over: Partial<Center> = {}): Center =>
 })
 const centers = [center('a', '마음숲'), center('b', '온담', { location_sigungu: '강남', open_count: 5 }), center('c', '쉬는곳', { status: 'paused' })]
 const session = (over: Partial<SessionDetail> = {}): SessionDetail =>
-  ({ id: 's1', seq: 1, status: 'requested', center_id: 'a', scheduled_at: null, duration_min: null, method: null, assigned_at: null, version: 3, ...over })
+  ({ id: 's1', seq: 1, status: 'requested', center_id: 'a', scheduled_at: null, duration_min: null, method: null, assigned_at: null, version: 3, seen: null, ...over })
 let id = 0
 const ev = (kind: LoggedEvent['kind'], over: Partial<LoggedEvent> = {}): LoggedEvent => ({
   id: ++id, session_id: 's1', at: '2026-12-29T00:00:00Z', actor: 'hq', kind, from_status: null, to_status: null, from_center: null, to_center: 'a', from_scheduled_at: null, to_scheduled_at: null,
@@ -39,9 +40,11 @@ const state = (caps: string[]): SessionState => ({
   status: 'ready', ctx: { user_id: 'u', display_name: '이담당', caps, membership: { center_id: 'h', center_name: '인싸이트', is_headquarters: true, role: 'hq_manager' } },
 })
 const ALL = ['session.assign', 'session.manage', 'purchase.manage', 'note.write']
+let go: ReturnType<typeof useNavigate>
+function Go() { go = useNavigate(); return null }
 const open = async (d: PurchaseDetail, caps = ALL) => {
   vi.mocked(getPurchaseDetail).mockResolvedValue(d)
-  render(<SessionContext value={{ state: state(caps), signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={['/admin/counsel/purchases/p1']}><App /></MemoryRouter></SessionContext>)
+  render(<SessionContext value={{ state: state(caps), signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={['/admin/counsel/purchases/p1']}><App /><Go /></MemoryRouter></SessionContext>)
   await screen.findByRole('heading', { level: 1 })
 }
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -67,7 +70,9 @@ describe('예약 요청', () => {
     // 사는 곳과 가까운 온담이 먼저, 쉬는 센터는 없다
     expect(dialog.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(['b', 'a'])
     expect(dialog.getByText('가까워요')).toBeTruthy()
-    expect(dialog.getByText('예약이 확정되면 보이는 내용').parentElement!.parentElement!.textContent).toContain('신청한 이유와 상담 주제')
+    const box = (title: string) => [...dialog.getByText(title).parentElement!.parentElement!.children].slice(1).map((x) => x.textContent)
+    expect(box('센터에 보이는 내용')).toEqual(['이름, 연락처, 생년월일', '전화하기 편한 때', '희망 상담일, 가능한 시간, 상담 방식', 'STS 커플 기질검사'])
+    expect(box('예약이 확정되면 보이는 내용')).toEqual(['신청한 이유와 상담 주제', '만난 기간', '상담에서 기대하는 점', '검사 이름과 진행 상태'])
     expect(button('요청 보내기').disabled).toBe(true)
     fireEvent.click(dialog.getByRole('radio', { name: /온담/ }))
     fireEvent.change(dialog.getByLabelText('센터에 남길 말(선택)'), { target: { value: '저녁에 전화해 주세요' } })
@@ -89,6 +94,39 @@ describe('예약 요청', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(getPurchaseDetail).toHaveBeenCalledTimes(2)
   })
+  it('보내지 못한 뒤 다시 읽지도 못하면, 저장됐다고 말하지 않고 다시 읽으면 경고가 내려간다', async () => {
+    await open(none)
+    fireEvent.click(button('예약 요청하기'))
+    fireEvent.click(await screen.findByRole('radio', { name: /마음숲/ }))
+    vi.mocked(assignSessions).mockResolvedValue({ assigned: 0, skipped: 1, blocked: [] })
+    fireEvent.click(button('마음숲에 요청 보내기'))
+    vi.mocked(getPurchaseDetail).mockRejectedValue(new CounselError('generic', null))
+    fireEvent.click(await screen.findByRole('button', { name: '새로 불러오기' }))
+    expect(await screen.findByText(/^화면을 새로 읽지 못했어요/)).toBeTruthy()
+    vi.mocked(getPurchaseDetail).mockResolvedValue(none)
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(screen.queryByText(/새로 읽지 못했어요/)).toBeNull())
+  })
+  it('창을 연 채 다른 구매 건으로 옮기면 창이 닫힌다', async () => {
+    await open(none)
+    fireEvent.click(button('예약 요청하기'))
+    await screen.findByRole('dialog')
+    act(() => { void go('/admin/counsel/purchases/p2') })
+    await waitFor(() => expect(getPurchaseDetail).toHaveBeenCalledWith('p2'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('창을 연 뒤에 다시 읽은 내용이 와도, 창은 연 때의 회차로 보낸다', async () => {
+    await open(detail())
+    let arrive = (_: PurchaseDetail) => {}
+    vi.mocked(getPurchaseDetail).mockReturnValue(new Promise((r) => { arrive = r }))
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent.click(button('더 보기'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '상담 취소하기' }))
+    await act(async () => arrive(detail({ sessions: [session({ status: 'confirmed', scheduled_at: '2027-01-06T10:00:00Z', version: 4 })] })))
+    fireEvent.change(await screen.findByLabelText(/사유/), { target: { value: '고객 사정' } })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' }))
+    await waitFor(() => expect(updateSession).toHaveBeenCalledWith('s1', 3, 'cancel', null, null, null, '고객 사정'))
+  })
   it('신청서가 없으면 요청할 수 없고, 사흘이 지나면 독촉하라고 알린다', async () => {
     await open(detail({ ...none, application: null, purchase: { ...none.purchase, paid_at: '2026-12-25T00:00:00Z' } }))
     expect(top()).toContain('구매한 지 4일이 지났어요. 신청서를 독촉해 주세요')
@@ -102,6 +140,13 @@ describe('예약 요청', () => {
     const dialog = within(await screen.findByRole('dialog'))
     expect(dialog.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(['a', 'b'])
     expect(dialog.getByText('맡기 어렵다고 했어요')).toBeTruthy()
+  })
+  it('인싸이트가 상담 불가로 바꾼 센터에는 맡기 어렵다고 했다는 표가 붙지 않는다', async () => {
+    await open(detail({ sessions: [session({ status: 'unable', center_id: 'b' })], events: [ev('status_changed', { to_status: 'unable', to_center: 'b', note: '고객 사정이에요.' })] }))
+    expect(top()).toContain('온담에서 상담하지 못하게 됐어요')
+    expect(top()).toContain('고객 사정이에요.연락 기한은')
+    fireEvent.click(button('다른 센터에 요청하기'))
+    expect(within(await screen.findByRole('dialog')).queryByText('맡기 어렵다고 했어요')).toBeNull()
   })
 })
 
@@ -124,7 +169,7 @@ describe('요청한 뒤', () => {
     fireEvent.change(field, { target: { value: '주차 안내도 부탁드려요' } })
     fireEvent.click(button('남기기'))
     expect(await screen.findByText('센터에 말을 남겼어요', { selector: '.MuiSnackbarContent-message' })).toBeTruthy()
-    expect(setCenterNote).toHaveBeenCalledWith('s1', '주차 안내도 부탁드려요')
+    expect(setCenterNote).toHaveBeenCalledWith('s1', 'a', '주차 안내도 부탁드려요')
   })
   it('다른 창에 다녀오면 다시 읽고, 창을 열어 둔 동안에는 읽지 않는다', async () => {
     await open(detail())
@@ -160,9 +205,21 @@ describe('확정된 상담', () => {
     fireEvent.click(button('더 보기'))
     expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toHaveLength(3)
   })
+  it('센터가 정한 일정을 열면 본 것으로 남기고, 이미 봤거나 인싸이트가 정한 것이면 남기지 않는다', async () => {
+    const d = booked('2027-01-06T10:00:00Z')
+    await open(d)
+    await waitFor(() => expect(markSessionSeen).toHaveBeenCalledWith('s1', d.events[0].id))
+    expect(markSessionSeen).toHaveBeenCalledTimes(1)
+    cleanup()
+    vi.mocked(markSessionSeen).mockClear()
+    await open({ ...d, sessions: [{ ...d.sessions[0], seen: d.events[0].id }] })
+    cleanup()
+    await open({ ...d, events: d.events.map((e) => ({ ...e, by_center: false })) })
+    expect(markSessionSeen).not.toHaveBeenCalled()
+  })
   it('상담일이 지나면 상담 완료를 바로 누를 수 있다', async () => {
     await open(booked('2026-12-28T10:00:00Z'))
-    expect(top()).toContain('상담일이 지났어요')
+    expect(top()).toContain('상담 시간이 지났어요')
     fireEvent.click(button('상담 완료'))
     vi.mocked(updateSession).mockResolvedValue(4)
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /상담 완료|저장/ }))
@@ -174,6 +231,31 @@ describe('확정된 상담', () => {
     expect(top()).toContain('이유: 빈자리가 없어요')
     fireEvent.click(button('1회차 예약 확정'))
     expect(top()).toContain('1월 6일(수) 오후 7시~9시 (2시간)')
+  })
+  it('저절로 골라진 회차에서 요청을 보내도 그 회차가 그대로 보이고, 키보드 초점은 큰 칸으로 간다', async () => {
+    const two = booked('2027-01-06T10:00:00Z')
+    const second = (over: Partial<SessionDetail>) => ({ ...two, sessions: [...two.sessions, session({ id: 's2', seq: 2, ...over })] })
+    await open(second({ status: 'unable' }))
+    fireEvent.click(button('다른 센터에 요청하기'))
+    fireEvent.click(await screen.findByRole('radio', { name: /온담/ }))
+    vi.mocked(assignSessions).mockResolvedValue({ assigned: 1, skipped: 0, blocked: [] })
+    vi.mocked(getPurchaseDetail).mockResolvedValue(second({ status: 'requested', center_id: 'b' }))
+    fireEvent.click(button('온담에 요청 보내기'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(top()).toContain('온담에서 연락하고 있어요')
+    expect(button('알릴 글 복사')).toBeTruthy()
+    expect(document.activeElement).toBe(document.querySelector('[data-region="status"]'))
+  })
+  it('기록에 어디서 들어온 건인지와, 해가 다르면 연도가 나온다', async () => {
+    const came = (note: string | null, at = '2026-12-28T00:00:00Z') => ev('imported', { note, at, actor: null })
+    await open(detail({ events: [came(null, '2025-12-20T01:00:00Z'), came('네이버 주문'), came('서랍 신청서')] }))
+    for (const line of ['구글시트에서 가져왔어요', '네이버 주문이 들어왔어요', '고객이 신청서를 냈어요']) expect(screen.getByText(line)).toBeTruthy()
+    expect(screen.getByText(/^2025년 12월 20일\(토\) 오전 10시/)).toBeTruthy()
+  })
+  it('이름이 같은 시간대를 둘 고르면 한 칸에 모두 보인다', async () => {
+    const cell = (hours: string) => ({ day: '평일', slot: '오후', hours })
+    render(<WishGrid cells={[cell('12~15시'), cell('15~18시')] as Parameters<typeof WishGrid>[0]['cells']} />)
+    expect(screen.getByRole('cell', { name: '12~15시, 15~18시' })).toBeTruthy()
   })
   it('권한이 없으면 바꾸는 단추가 없다', async () => {
     await open(booked('2026-12-28T10:00:00Z'), [])

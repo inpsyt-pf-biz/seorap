@@ -14,8 +14,9 @@ as $$
 $$;
 revoke all on function counsel_private._center_note(counsel.sessions) from public, anon, authenticated;
 
--- 요청을 보냈거나 확정된 상담에만 남긴다. 비워서 저장하면 지운 것이 된다. 회차는 바뀌지 않으므로 센터가 시간을 고르던 중이어도 확정할 수 있다
-create function counsel.rpc_set_center_note(p_session_id uuid, p_note text) returns bigint
+-- 요청을 보냈거나 확정된 상담에만 남긴다. 화면이 보던 센터(p_center_id)가 그사이 바뀌었으면 새 센터에 엉뚱한 말이 가지 않게 막는다.
+-- 비워서 저장하면 지운 것이 된다. 회차는 바뀌지 않으므로 센터가 시간을 고르던 중이어도 확정할 수 있다
+create function counsel.rpc_set_center_note(p_session_id uuid, p_center_id uuid, p_note text) returns bigint
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -35,13 +36,16 @@ begin
   if s.status not in ('requested', 'confirmed') then
     raise exception using errcode = 'P0001', message = 'COUNSEL:INVALID_TRANSITION';
   end if;
+  if s.center_id is distinct from p_center_id then
+    raise exception using errcode = 'P0001', message = 'COUNSEL:VERSION_CONFLICT';
+  end if;
   insert into counsel.session_events (session_id, actor, kind, from_center, to_center, note)
   values (s.id, auth.uid(), 'center_note', s.center_id, s.center_id, counsel_private._blank_to_null(p_note)) returning id into v_id;
   return v_id;
 end
 $$;
-revoke all on function counsel.rpc_set_center_note(uuid, text) from public, anon, authenticated;
-grant execute on function counsel.rpc_set_center_note(uuid, text) to authenticated;
+revoke all on function counsel.rpc_set_center_note(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function counsel.rpc_set_center_note(uuid, uuid, text) to authenticated;
 
 -- 2) 맡기 어렵다고 한 센터에도 다시 요청할 수 있다(잘못 눌렀거나 사정이 바뀐 때). 나머지는 20261229000003 과 같다
 create or replace function counsel.rpc_assign_sessions(p_session_ids uuid[], p_center_id uuid, p_note text) returns jsonb

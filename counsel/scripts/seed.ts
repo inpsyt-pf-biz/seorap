@@ -179,6 +179,7 @@ async function seedPurchases() {
     await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: ids.admin, role: 'authenticated' })}, true)`
     const centers = await tx<{ id: string; name: string }[]>`select id, name from counsel.centers`
     const centerId = (name: string) => centers.find((c) => c.name === name)!.id
+    const seeded: string[] = []
     for (const [i, x] of PURCHASES.entries()) {
       const [{ id }] = x.naver
         ? await tx<{ id: string }[]>`select purchase_id as id from counsel.naver_product_orders where naver_product_order_id = ${productOrderIdOf(i)}`
@@ -186,6 +187,7 @@ async function seedPurchases() {
       // 네이버 건의 신청서는 신청서 붙이기 기능이 생기기 전까지 시드가 직접 붙인다
       if (x.naver && !x.manual && x.app) await tx`select counsel_private._insert_application(${id}, ${tx.json(x.app)}::jsonb)`
       const [s] = await tx<{ id: string }[]>`select id from counsel.sessions where purchase_id = ${id} order by seq limit 1`
+      seeded.push(s.id)
       if (x.center) {
         await tx`select counsel.rpc_assign_sessions(array[${s.id}]::uuid[], ${centerId(x.center)}, '')`
         // 가짜 데이터의 날짜가 앞뒤로 맞도록 배정 일시를 신청 다음 날로 둔다(배정 함수는 지금 시각을 적는다)
@@ -205,6 +207,20 @@ async function seedPurchases() {
       select s.id, s.version from counsel.sessions s join counsel.naver_product_orders n on n.purchase_id = s.purchase_id
       where n.naver_product_order_id = ${productOrderIdOf(8)} and s.seq = 1`
     await tx`select counsel.rpc_update_session(${r.id}, ${r.version}, 'reschedule', '2026-10-16T15:00:00+09:00'::timestamptz, 60, 'online', '(가짜 예시) 보호자 요청으로 비대면 변경')`
+    // 함수는 모두 지금 시각을 적으므로, 기록도 앞뒤가 맞게 고친다: 요청은 신청 다음 날, 확정은 그다음 날, 완료는 상담이 끝난 때
+    await tx`alter table counsel.session_events disable trigger session_events_append_only`
+    await tx`
+      update counsel.session_events e set at = v.at from (
+        select x.id, case
+          when x.kind in ('created', 'imported') then least(p.paid_at, a.submitted_at)
+          when x.kind in ('assigned', 'reassigned') then s.assigned_at
+          when x.to_status = 'completed' then s.scheduled_at + interval '1 hour'
+          else s.assigned_at + interval '1 day' end as at
+        from counsel.session_events x join counsel.sessions s on s.id = x.session_id
+          join counsel.purchases p on p.id = s.purchase_id join counsel.applications a on a.purchase_id = p.id
+        where s.id = any (${seeded}::uuid[])
+      ) v where v.id = e.id and v.at is not null`
+    await tx`alter table counsel.session_events enable trigger session_events_append_only`
     for (const [name, list] of Object.entries(COUNSELORS)) {
       for (const [who, memo] of list) await tx`select counsel.rpc_save_counselor(${null}, ${1}, ${centerId(name)}, ${who}, ${memo}, ${true})`
     }

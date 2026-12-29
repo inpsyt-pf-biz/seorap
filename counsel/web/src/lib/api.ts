@@ -6,7 +6,7 @@ import { PURCHASE_TEST_COLUMNS, type PurchaseTest } from '@counsel-core/exams.ts
 import type { FormLink, FormTemplateDetail, FormTemplateRow } from '@counsel-core/forms.ts'
 import { INBOX_COLUMNS, type InboxItem } from '@counsel-core/inbox.ts'
 import type { FormDefinition, LedgerAvailability } from '@seorap-core/counselForm.ts'
-import { PURCHASE_LIST_COLUMNS, type PurchaseInput, type PurchaseRow, type PurchaseType, type RequestBlock, type SessionStatus } from '@counsel-core/purchases.ts'
+import { PURCHASE_LIST_COLUMNS, type ListedSession, type PurchaseInput, type PurchaseRow, type PurchaseType, type RequestBlock, type SessionStatus } from '@counsel-core/purchases.ts'
 import { SESSION_EVENT_COLUMNS, type SessionAction, type SessionEvent, type SessionMethod } from '@counsel-core/sessions.ts'
 import type { MyContext } from '../shell/session'
 import { supabase } from '../shell/supabaseClient'
@@ -33,8 +33,16 @@ export async function listCenters(): Promise<Center[]> {
   return centers.map((c) => ({ ...c, ...byId.get(c.id) }))
 }
 
-export function listPurchases(): Promise<PurchaseRow[]> {
-  return run<PurchaseRow[]>(supabase.from('purchases').select(PURCHASE_LIST_COLUMNS).order('created_at', { ascending: false }))
+type ReadSession = Omit<ListedSession, 'events' | 'seen'> & { session_seen: { event_id: number } | null; session_events: (Omit<ListedSession['events'][number], 'by_center'> & { actor: string | null })[] }
+export async function listPurchases(): Promise<PurchaseRow[]> {
+  const [rows, members] = await Promise.all([
+    run<(Omit<PurchaseRow, 'sessions'> & { sessions: ReadSession[] })[]>(supabase.from('purchases').select(PURCHASE_LIST_COLUMNS).order('created_at', { ascending: false })),
+    listCenterMembers(),
+  ])
+  return rows.map((r) => ({
+    ...r,
+    sessions: r.sessions.map(({ session_seen, session_events, ...s }) => ({ ...s, seen: session_seen?.event_id ?? null, events: session_events.map((e) => ({ ...e, by_center: isCenter(members, e) })) })),
+  }))
 }
 
 export type PurchaseDetail = {
@@ -70,6 +78,8 @@ export type SessionDetail = {
   method: string | null
   assigned_at: string | null
   version: number
+  // 인싸이트가 열어 본 마지막 확정·변경 기록의 번호
+  seen: number | null
 }
 
 // by_center: 그 센터 계정이 남긴 기록인지
@@ -83,10 +93,11 @@ async function listCenterMembers(): Promise<Set<string>> {
   const rows = await run<{ user_id: string; center_id: string }[]>(supabase.from('center_members').select('user_id, center_id'))
   return new Set(rows.map((m) => `${m.user_id}|${m.center_id}`))
 }
+const isCenter = (members: Set<string>, e: { actor: string | null; to_center: string | null }) => members.has(`${e.actor}|${e.to_center}`)
 
 // 구매 건 상세 페이지용. 민감정보·마케팅·주문자·정산은 표를 나눠 두고 따로 읽는다(볼 수 있는 사람이 다르다).
 export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDetail> {
-  const [purchase, application, sensitive, marketing, naver, orderer, settlement, sessions, notes, tests, answerRow] = await Promise.all([
+  const [purchase, application, sensitive, marketing, naver, orderer, settlement, sessionRows, notes, tests, answerRow] = await Promise.all([
     run<PurchaseDetail['purchase']>(supabase.from('purchases')
       .select('purchase_type, source, product_name, test_option, counsel_option, paid_at, purchase_memo, admin_memo, version, created_at').eq('id', purchaseId).single()),
     run<PurchaseDetail['application']>(supabase.from('applications').select('*').eq('purchase_id', purchaseId).maybeSingle()),
@@ -96,8 +107,8 @@ export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDet
     run<PurchaseDetail['orderer']>(supabase.from('naver_orderers').select('name_masked, tel_masked').eq('purchase_id', purchaseId).maybeSingle()),
     run<PurchaseDetail['settlement']>(supabase.from('naver_settlements')
       .select('expected_settlement_amount, payment_commission, channel_commission, sale_commission, shopping_interlock_commission').eq('purchase_id', purchaseId).maybeSingle()),
-    run<SessionDetail[]>(supabase.from('sessions')
-      .select('id, seq, status, center_id, scheduled_at, duration_min, method, assigned_at, version').eq('purchase_id', purchaseId).order('seq')),
+    run<(Omit<SessionDetail, 'seen'> & { session_seen: { event_id: number } | null })[]>(supabase.from('sessions')
+      .select('id, seq, status, center_id, scheduled_at, duration_min, method, assigned_at, version, session_seen(event_id)').eq('purchase_id', purchaseId).order('seq')),
     run<PurchaseNote[]>(supabase.from('purchase_notes').select('id, body, author, created_at').eq('purchase_id', purchaseId).order('created_at', { ascending: false })),
     run<PurchaseTest[]>(supabase.from('purchase_tests').select(PURCHASE_TEST_COLUMNS).eq('purchase_id', purchaseId).order('unit_no').order('created_at')),
     run<{ template_id: string; template_version: number; extra: AnswerItem[]; availability: LedgerAvailability | null; form_templates: { name: string } } | null>(
@@ -107,12 +118,13 @@ export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDet
   const answers = answerRow
     ? { template_id: answerRow.template_id, template_name: answerRow.form_templates.name, template_version: answerRow.template_version, extra: answerRow.extra, availability: answerRow.availability }
     : null
+  const sessions = sessionRows.map(({ session_seen, ...s }) => ({ ...s, seen: session_seen?.event_id ?? null }))
   const [log, members] = await Promise.all([
     sessions.length === 0 ? [] : run<SessionEvent[]>(supabase.from('session_events')
       .select(SESSION_EVENT_COLUMNS).in('session_id', sessions.map((x) => x.id)).order('at', { ascending: false }).order('id', { ascending: false })),
     listCenterMembers(),
   ])
-  const events = log.map((e) => ({ ...e, by_center: members.has(`${e.actor}|${e.to_center}`) }))
+  const events = log.map((e) => ({ ...e, by_center: isCenter(members, e) }))
   const people = [...new Set([...events.map((e) => e.actor), ...notes.map((n) => n.author)].filter((x): x is string => !!x))]
   const profiles = people.length === 0 ? [] : await run<{ user_id: string; display_name: string }[]>(
     supabase.from('profiles').select('user_id, display_name').in('user_id', people),
@@ -168,9 +180,14 @@ export function updateSession(
   }))
 }
 
-// 요청을 보낸 뒤 센터에 남기는 말. 비우면 지운 것이 된다
-export function setCenterNote(sessionId: string, note: string): Promise<number> {
-  return run<number>(supabase.rpc('rpc_set_center_note', { p_session_id: sessionId, p_note: note }))
+// 센터가 확정하거나 바꾼 일정을 열어 봤다고 남긴다. 목록의 '새로 확정된 일정'에서 내려간다
+export async function markSessionSeen(sessionId: string, eventId: number): Promise<void> {
+  await run(supabase.rpc('rpc_mark_session_seen', { p_session_id: sessionId, p_event_id: eventId }))
+}
+
+// 요청을 보낸 뒤 센터에 남기는 말. 화면이 보던 센터가 그사이 바뀌었으면 남기지 않는다. 비우면 지운 것이 된다
+export function setCenterNote(sessionId: string, centerId: string, note: string): Promise<number> {
+  return run<number>(supabase.rpc('rpc_set_center_note', { p_session_id: sessionId, p_center_id: centerId, p_note: note }))
 }
 
 export function addPurchaseNote(purchaseId: string, body: string): Promise<number> {
