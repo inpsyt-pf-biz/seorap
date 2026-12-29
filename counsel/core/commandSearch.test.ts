@@ -5,7 +5,7 @@ const r = {
   product_name: 'STS 커플 기질검사 + 해석상담',
   applications: {
     client_name: '김예시', client_phone: '010-1234-5678', guardian_name: '박보호', guardian_phone: '010-9999-0000',
-    test_name: null, submitted_at: null, residence: null, preferred_method: null, preferred_schedule: null,
+    test_name: null, submitted_at: null, residence: null, preferred_method: null, preferred_schedule: null, consent_third_party: true,
   },
   naver_orderers: { name_masked: '김*시', tel_masked: '010-****-5678' },
   naver_product_orders: { naver_product_order_id: '2026101921140381', product_order_status: 'PAYED', claim_status: null, option_name: null, needs_review: false },

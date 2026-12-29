@@ -118,7 +118,7 @@ Deno.test({
     await t.step('등록하면 신청서는 일반·민감·마케팅 칸이 나뉘어 들어가고, 미배정 상담 1회가 생긴다', async () => {
       const order = orderId()
       const { data, error } = await manager.rpc('rpc_create_purchase', purchase({
-        client_name: '가나다', guardian_name: '', test_name: '시험 검사', consent_third_party: true,
+        client_name: '가나다', client_phone: '010-0000-7700', guardian_name: '', test_name: '시험 검사', consent_third_party: true,
         medication_diagnosis: '시험 진단명', result_file_url: '', referral_source: '검색',
       }, order))
       assertEquals(error, null)
@@ -167,25 +167,25 @@ Deno.test({
     await t.step('배정하면 예약 요청이 되고, 같은 센터는 건너뛰고, 다른 센터로 다시 배정된다', async () => {
       const s = await sessionOf(first)
       const one = await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: ids.active, p_note: '시험 배정' })
-      assertEquals(one.data, { assigned: 1, skipped: 0 })
+      assertEquals(one.data, { assigned: 1, skipped: 0, blocked: [] })
       assertEquals(await sessionOf(first), { id: s.id, status: 'requested', center_id: ids.active })
       const same = await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: ids.active, p_note: '' })
-      assertEquals(same.data, { assigned: 0, skipped: 1 })
+      assertEquals(same.data, { assigned: 0, skipped: 1, blocked: [] })
       const again = await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: ids.active2, p_note: '' })
-      assertEquals(again.data, { assigned: 1, skipped: 0 })
+      assertEquals(again.data, { assigned: 1, skipped: 0, blocked: [] })
       assertEquals(await eventKinds(s.id), ['created', 'assigned', 'reassigned'])
       const [ev] = await sql`select from_center, to_center from counsel.session_events where session_id = ${s.id} and kind = 'reassigned'`
       assertEquals([ev.from_center, ev.to_center], [ids.active, ids.active2])
     })
 
     await t.step('예약 확정 이후 상태와 없는 상담은 건너뛴다. 센터 건수는 취소를 빼고 센다', async () => {
-      const p2 = (await manager.rpc('rpc_create_purchase', purchase({ client_name: '라마바' }))).data as string
+      const p2 = (await manager.rpc('rpc_create_purchase', purchase({ client_name: '라마바', client_phone: '010-0000-7701', consent_third_party: true }))).data as string
       const s2 = await sessionOf(p2)
       const r = await manager.rpc('rpc_assign_sessions', { p_session_ids: [s2.id, crypto.randomUUID()], p_center_id: ids.active2, p_note: '' })
-      assertEquals(r.data, { assigned: 1, skipped: 1 })
+      assertEquals(r.data, { assigned: 1, skipped: 1, blocked: [] })
       await sql`update counsel.sessions set status = 'completed' where id = ${s2.id}`
       const late = await manager.rpc('rpc_assign_sessions', { p_session_ids: [s2.id], p_center_id: ids.active, p_note: '' })
-      assertEquals(late.data, { assigned: 0, skipped: 1 })
+      assertEquals(late.data, { assigned: 0, skipped: 1, blocked: [] })
       assertEquals(await stats(ids.active2), { assigned_count: 2, completed_count: 1 })
       assertEquals(await stats(ids.active), { assigned_count: 0, completed_count: 0 })
       await sql`update counsel.sessions set status = 'cancelled' where id = ${(await sessionOf(first)).id}`

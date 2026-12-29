@@ -1,4 +1,4 @@
-// 상담 진행 바꾸기 규칙. DB 함수 rpc_update_session(20261012000005)과 같아야 하고 sessions.test.ts 가 대조한다.
+// 상담 진행 바꾸기 규칙. DB 함수 counsel_private._change_session(20261229000001)과 같아야 하고 sessions.test.ts 가 대조한다.
 import { t, type CopyKey } from './copy.ko.ts'
 import type { SessionStatus } from './purchases.ts'
 

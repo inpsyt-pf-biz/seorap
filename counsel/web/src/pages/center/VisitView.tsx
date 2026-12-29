@@ -1,0 +1,81 @@
+import { Box, Divider, Stack, Typography } from '@mui/material'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
+import { bookingWhen, testDue } from '@counsel-core/booking.ts'
+import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
+import { methodLabel } from '@counsel-core/sessions.ts'
+import { guardianText } from '../../components/center/guardian'
+import PhoneButton from '../../components/center/PhoneButton'
+import { Field, H2, PageHead, Slot, Sub } from '../../components/center/ui'
+import type { CenterBookedDetail, CenterEvent } from '../../lib/api'
+import { tokens } from '../../theme/admin'
+
+// 기록 한 줄. 센터가 한 일과 인싸이트가 한 일을 나눠 적는다
+function eventText(e: CenterEvent): string | null {
+  const when = e.to_scheduled_at ? bookingWhen(e.to_scheduled_at) : ''
+  if (e.kind === 'assigned' || e.kind === 'reassigned') return t('visit.log.requested')
+  if (e.kind === 'rescheduled') return t('visit.log.rescheduled', { when })
+  if (e.to_status === 'confirmed') return t(e.by_center ? 'visit.log.confirmedCenter' : 'visit.log.confirmedHq', { when })
+  if (e.to_status === 'completed') return t('visit.log.completed')
+  return null
+}
+
+// 예약이 확정된 상담. 신청한 이유와 상담 주제, 검사 상태를 보고 상담을 준비한다
+export default function VisitView({ session: s }: { session: CenterBookedDetail }) {
+  const left = s.tests.filter((x) => x.exam_status !== 'completed').length
+  const due = s.status === 'confirmed' && left > 0 && s.scheduled_at ? testDue(s.scheduled_at, new Date()) : null
+  const sameName = (name: string) => s.tests.filter((x) => x.test_name === name).length > 1
+  const method = methodLabel(s.method)
+  // 센터가 확정한 건에만 '공유했어요'를 붙인다. 인싸이트가 직접 확정한 건은 공유할 것이 없다
+  const byCenter = s.events.find((e) => e.to_status === 'confirmed')?.by_center
+  const story = s.reason || s.expectation || s.counsel_field
+  return (
+    <Stack spacing={2.25}>
+      <PageHead name={s.client_name} status={s.status} seq={s.seq} seqCount={s.seq_count} />
+      <Slot state="done" main={s.scheduled_at ? bookingWhen(s.scheduled_at) : t('center.empty')}
+        sub={method && byCenter ? t('visit.shared', { method }) : method} right={<PhoneButton contact={s} />} />
+      <Stack direction={{ xs: 'column', md: 'row' }} sx={{ gap: 3.5, pt: 0.5 }}>
+        <Box sx={{ width: { md: 270 }, flexShrink: 0 }}>
+          <H2>{t('visit.client')}</H2>
+          <Field label={t('visit.phone')}>{s.client_phone}</Field>
+          <Field label={t('centerApp.guardianPlain')}>{guardianText(s)}</Field>
+          <Field label={t('booking.birth')}>{s.client_birth}</Field>
+          <Field label={t('todo.counsel')}>{s.product_name}</Field>
+          <Field label={t('todo.note')} text>{s.note}</Field>
+          {s.tests.length > 0 && (
+            <>
+              <Divider sx={{ my: 1.5 }} />
+              <H2>{t('visit.tests')}</H2>
+              {s.tests.map((x, i) => (
+                <Stack key={i} direction="row" sx={{ alignItems: 'center', gap: 1, pt: 1 }}>
+                  {x.exam_status === 'completed'
+                    ? <CheckCircleIcon sx={{ fontSize: 20, color: tokens.teal[700] }} />
+                    : <RadioButtonUncheckedIcon sx={{ fontSize: 20, color: tokens.surface[300] }} />}
+                  <Typography variant="body2" sx={{ flex: 1, fontWeight: 600 }}>{sameName(x.test_name) && x.unit_no ? t('visit.testUnit', { name: x.test_name, n: x.unit_no }) : x.test_name}</Typography>
+                  <Sub>{t(`visit.testStatus.${x.exam_status}` as CopyKey)}</Sub>
+                </Stack>
+              ))}
+              {due && <Sub sx={{ mt: 1 }}>{t('visit.testDue', { date: due })}</Sub>}
+            </>
+          )}
+        </Box>
+        <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' } }} />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <H2>{t('visit.application')}</H2>
+          <Field label={t('visit.reason')} text>{s.reason}</Field>
+          <Field label={t('visit.expectation')} text>{s.expectation}</Field>
+          <Field label={t('visit.topic')}>{s.counsel_field}</Field>
+          {!story && <Sub sx={{ py: 1 }}>{t('visit.applicationEmpty')}</Sub>}
+          <Divider sx={{ my: 1.5 }} />
+          <H2>{t('visit.log')}</H2>
+          {s.events.map((e) => ({ e, text: eventText(e) })).filter((x) => x.text).map(({ e, text }) => (
+            <Box key={e.id} sx={{ pt: 1.25 }}>
+              <Sub sx={{ fontSize: 13 }}>{bookingWhen(e.at)}</Sub>
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>{text}</Typography>
+            </Box>
+          ))}
+        </Box>
+      </Stack>
+    </Stack>
+  )
+}

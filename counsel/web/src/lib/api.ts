@@ -6,8 +6,8 @@ import { PURCHASE_TEST_COLUMNS, type PurchaseTest } from '@counsel-core/exams.ts
 import type { FormLink, FormTemplateDetail, FormTemplateRow } from '@counsel-core/forms.ts'
 import { INBOX_COLUMNS, type InboxItem } from '@counsel-core/inbox.ts'
 import type { FormDefinition } from '@seorap-core/counselForm.ts'
-import { PURCHASE_LIST_COLUMNS, type PurchaseInput, type PurchaseRow, type PurchaseType, type SessionStatus } from '@counsel-core/purchases.ts'
-import { SESSION_EVENT_COLUMNS, type SessionAction, type SessionEvent } from '@counsel-core/sessions.ts'
+import { PURCHASE_LIST_COLUMNS, type PurchaseInput, type PurchaseRow, type PurchaseType, type RequestBlock, type SessionStatus } from '@counsel-core/purchases.ts'
+import { SESSION_EVENT_COLUMNS, type SessionAction, type SessionEvent, type SessionMethod } from '@counsel-core/sessions.ts'
 import type { MyContext } from '../shell/session'
 import { supabase } from '../shell/supabaseClient'
 
@@ -247,7 +247,9 @@ export function importApplications(type: PurchaseType, rows: Record<string, unkn
   return run(supabase.rpc('rpc_import_applications', { p_purchase_type: type, p_rows: rows }))
 }
 
-export function assignSessions(sessionIds: string[], centerId: string, note: string): Promise<{ assigned: number; skipped: number }> {
+// blocked: 신청서·제3자 제공 동의·전화번호가 없어 요청하지 않은 회차
+export type AssignResult = { assigned: number; skipped: number; blocked: { session_id: string; reason: RequestBlock }[] }
+export function assignSessions(sessionIds: string[], centerId: string, note: string): Promise<AssignResult> {
   return run(supabase.rpc('rpc_assign_sessions', { p_session_ids: sessionIds, p_center_id: centerId, p_note: note }))
 }
 
@@ -289,6 +291,43 @@ export function createCenter(v: CenterInput): Promise<string> {
 // 화면이 읽어 간 version 을 함께 보낸다. 그 사이 다른 사람이 고쳤으면 VERSION_CONFLICT 로 거부된다.
 export function updateCenter(id: string, version: number, v: CenterInput): Promise<number> {
   return run<number>(supabase.rpc('rpc_update_center', { p_id: id, p_version: version, ...centerParams(v) }))
+}
+
+// 센터 공용 계정 (12-29). 센터는 표를 읽지 못하고, 정해진 칸만 돌려주는 아래 함수로만 본다.
+// 상태에 따라 오는 칸이 다르다: 예약 요청에는 전화할 정보, 확정 뒤에는 신청 이유와 검사, 취소에는 이름과 일시만
+export type CenterInfo = { name: string; phone: string | null; address: string | null; operating_hours: string | null }
+type CenterItemBase = { id: string; seq: number; seq_count: number; client_name: string | null; scheduled_at: string | null; method: string | null }
+export type CenterContact = { client_phone: string | null; guardian_name: string | null; guardian_phone: string | null }
+type CenterRequest = CenterContact & {
+  submitted_at: string; product_name: string | null; preferred_schedule: string | null; preferred_method: string | null; note: string | null
+}
+export type CenterRequested = CenterItemBase & CenterRequest & { status: 'requested' }
+export type CenterBooked = CenterItemBase & { status: 'confirmed' | 'completed'; tests_total: number; tests_left: number }
+export type CenterItem = CenterRequested | CenterBooked | (CenterItemBase & { status: 'cancelled' })
+export type CenterHome = { center: CenterInfo; hq_phone: string | null; sessions: CenterItem[] }
+
+export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; by_center: boolean }
+type CenterVisitBase = CenterItemBase & CenterRequest & { version: number; client_birth: string | null; tests_pending: boolean; events: CenterEvent[] }
+export type CenterRequestDetail = CenterVisitBase & { status: 'requested' }
+export type CenterBookedDetail = CenterVisitBase & {
+  status: 'confirmed' | 'completed'; reason: string | null; expectation: string | null; counsel_field: string | null
+  tests: Pick<PurchaseTest, 'test_name' | 'unit_no' | 'exam_status'>[]
+}
+export type CenterCancelledDetail = CenterItemBase & { status: 'cancelled'; version: number }
+export type CenterDetail = CenterRequestDetail | CenterBookedDetail | CenterCancelledDetail
+
+export function getCenterHome(): Promise<CenterHome> {
+  return run<CenterHome>(supabase.rpc('rpc_center_sessions'))
+}
+
+export function getCenterSession(id: string): Promise<CenterDetail> {
+  return run<CenterDetail>(supabase.rpc('rpc_center_session', { p_session_id: id }))
+}
+
+export function confirmCenterSession(id: string, version: number, scheduledAt: string, method: SessionMethod): Promise<number> {
+  return run<number>(supabase.rpc('rpc_center_update_session', {
+    p_session_id: id, p_version: version, p_action: 'confirm', p_scheduled_at: scheduledAt, p_method: method,
+  }))
 }
 
 // 서랍 도움말 (10-30)

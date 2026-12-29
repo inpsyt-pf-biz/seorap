@@ -28,6 +28,11 @@ export function hasCap(state: SessionState, cap: string): boolean {
   return state.status === 'ready' && state.ctx.caps.includes(cap)
 }
 
+// 센터 공용 계정(예약을 확정할 수 있는 센터 소속)
+export function isCenter(state: SessionState): boolean {
+  return hasCap(state, 'session.book')
+}
+
 export function isHq(state: SessionState): boolean {
   return state.status === 'ready' && state.ctx.membership?.is_headquarters === true
 }

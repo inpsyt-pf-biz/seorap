@@ -5,7 +5,7 @@ import ProgressCell from './ProgressCell'
 
 afterEach(cleanup)
 
-const app = { client_name: '김예시', client_phone: null, guardian_name: null, guardian_phone: null, test_name: null, submitted_at: '2026-10-05T01:00:00Z', residence: null, preferred_method: null, preferred_schedule: null }
+const app = { client_name: '김예시', client_phone: null, guardian_name: null, guardian_phone: null, test_name: null, submitted_at: '2026-10-05T01:00:00Z', residence: null, preferred_method: null, preferred_schedule: null, consent_third_party: true }
 const row = (status: SessionStatus | null, o: { app?: boolean; center?: string; at?: string } = {}): Pick<PurchaseRow, 'applications' | 'sessions' | 'created_at'> => ({
   created_at: '2026-10-04T00:00:00Z',
   applications: o.app ? app : null,

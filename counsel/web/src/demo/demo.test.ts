@@ -31,7 +31,7 @@ function fixture(): Tables {
     profiles: [{ user_id: ADMIN, display_name: '김관리' }],
     center_counselors: [],
     purchases: [purchase('p1', '2026-10-01T00:00:00+00:00'), purchase('p2', '2026-10-03T00:00:00+00:00', null), purchase('p3', '2026-10-02T00:00:00+00:00')],
-    applications: [{ purchase_id: 'p1', client_name: '가나다', guardian_name: null, test_name: 'K-CBCL', submitted_at: '2026-10-01T01:00:00+00:00' }],
+    applications: [{ purchase_id: 'p1', client_name: '가나다', client_phone: '010-0000-1032', guardian_name: null, consent_third_party: true, test_name: 'K-CBCL', submitted_at: '2026-10-01T01:00:00+00:00' }],
     application_sensitive: [],
     application_marketing: [],
     application_answers: [],
@@ -114,8 +114,11 @@ describe('읽기: 실제 api.ts 가 같은 모양으로 받는다', () => {
 describe('쓰기: SQL 함수와 같은 규칙', () => {
   it('배정: 운영 중인 센터만, 같은 센터·완료 회차는 건너뛰고, 처음은 assigned·다시는 reassigned 기록', async () => {
     await expect(api.assignSessions(['s2'], PAUSED, '')).rejects.toMatchObject({ code: 'CENTER_NOT_ASSIGNABLE' })
-    expect(await api.assignSessions(['s1', 's2', 's4', 'none'], MAUM, '메모')).toEqual({ assigned: 1, skipped: 3 })
-    expect(await api.assignSessions(['s1'], HAEBOM, '')).toEqual({ assigned: 1, skipped: 0 })
+    // 신청서가 없는 건은 이유와 함께 돌려받는다
+    expect(await api.assignSessions(['s1', 's2', 's4', 'none'], MAUM, '메모')).toEqual({ assigned: 0, skipped: 3, blocked: [{ session_id: 's2', reason: 'no_application' }] })
+    db.tables.applications.push({ purchase_id: 'p2', client_name: '하미호', client_phone: '010-0000-0001', guardian_phone: null, consent_third_party: true })
+    expect(await api.assignSessions(['s1', 's2', 's4', 'none'], MAUM, '메모')).toEqual({ assigned: 1, skipped: 3, blocked: [] })
+    expect(await api.assignSessions(['s1'], HAEBOM, '')).toEqual({ assigned: 1, skipped: 0, blocked: [] })
     const kinds = db.tables.session_events.filter((e) => e.id !== 1).map((e) => [e.session_id, e.kind, e.to_center, e.note])
     expect(kinds).toEqual([['s2', 'assigned', MAUM, '메모'], ['s1', 'reassigned', HAEBOM, null]])
     expect(db.tables.sessions.find((s) => s.id === 's1')).toMatchObject({ status: 'requested', center_id: HAEBOM, version: 2 })

@@ -1,6 +1,7 @@
 // 체험판 전용: 화면이 부르는 DB 쓰기 함수(counsel.rpc_*)를 메모리 속 표로 흉내 낸다.
 // 규칙의 정본은 supabase/migrations 의 SQL 이다. 같은 순서로 검사하고, 같은 오류 코드를 던지고, 같은 기록(상담 기록·메모·대기함)을 남긴다.
 // 줄마다 지키는 CHECK(글자 수·형식)는 화면에서 고를 수 있는 값 위주로만 옮겼다.
+import { requestBlock } from '@counsel-core/purchases.ts'
 import type { Row } from './query'
 import type { DemoDb } from './store'
 
@@ -201,7 +202,8 @@ type Params = Record<string, unknown>
 export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
   my_context: (db) => db.context,
 
-  // 미배정·예약 요청·상담 불가 회차를 운영 중인 센터에 배정(같은 센터면 건너뜀). 배정하면 예약 요청이 되고 예약 일시는 지운다
+  // 미배정·예약 요청·상담 불가 회차를 운영 중인 센터에 배정(같은 센터면 건너뜀). 배정하면 예약 요청이 되고 예약 일시는 지운다.
+  // 신청서·제3자 제공 동의·전화번호가 없는 회차는 배정하지 않고 이유를 돌려준다
   rpc_assign_sessions(db, p) {
     need(db, 'session.assign')
     const centerId = p.p_center_id
@@ -209,11 +211,14 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     if (tooLong((p.p_note as string | null) ?? null, 500)) fail('INVALID_INPUT', 'note too long')
     const ids = (p.p_session_ids as string[] | null) ?? []
     let assigned = 0
-    let skipped = 0
+    const blocked: { session_id: unknown; reason: string }[] = []
     const targets = tbl(db, 'sessions').filter((s) => ids.includes(s.id as string)).sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))
     for (const s of targets) {
-      if (!['unassigned', 'requested', 'unable'].includes(s.status as string) || s.center_id === centerId) {
-        skipped++
+      if (!['unassigned', 'requested', 'unable'].includes(s.status as string) || s.center_id === centerId) continue
+      const app = tbl(db, 'applications').find((a) => a.purchase_id === s.purchase_id) as unknown as Parameters<typeof requestBlock>[0] | undefined
+      const reason = requestBlock(app ?? null)
+      if (reason) {
+        blocked.push({ session_id: s.id, reason })
         continue
       }
       const before = { status: s.status, center: s.center_id ?? null }
@@ -225,8 +230,7 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
       })
       assigned++
     }
-    skipped += ids.length - assigned - skipped
-    return { assigned, skipped }
+    return { assigned, skipped: ids.length - assigned - blocked.length, blocked }
   },
 
   // 상담 진행 바꾸기. 할 수 있는 일은 상태마다 정해져 있다(core/sessions.ts 와 같다)

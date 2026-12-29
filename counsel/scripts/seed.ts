@@ -1,4 +1,4 @@
-// 로컬 시안 시드: 가짜 계정 3개, 인싸이트 본사 행, 가짜 협력센터 7곳(상담사 포함), 가짜 구매 건 16건(네이버 14건, 직접 등록 3건 중 1건은 네이버 건과 합쳐짐), 신청서 대기함 2건, 검사 실시 현황 10줄. 실제 정보는 넣지 않는다.
+// 로컬 시안 시드: 가짜 계정 5개(본사 2, 센터 2, 소속 없음 1), 인싸이트 본사 행, 가짜 협력센터 7곳(상담사 포함), 가짜 구매 건 16건(네이버 14건, 직접 등록 3건 중 1건은 네이버 건과 합쳐짐), 신청서 대기함 2건, 검사 실시 현황 10줄. 실제 정보는 넣지 않는다.
 // 센터·직접 등록 건은 화면과 같은 쓰기 함수를 관리자 계정으로, 네이버 건은 연동과 같은 입구 함수를 service_role 로 불러 만든다.
 import { createClient } from '@supabase/supabase-js'
 import postgres from 'postgres'
@@ -258,13 +258,10 @@ try {
     console.log('센터 데이터가 이미 있다. 처음부터 다시 넣으려면 deno task db:reset')
   } else {
     await sql.begin(async (tx) => {
-      for (const a of SEED_ACCOUNTS) {
-        await tx`insert into counsel.profiles (user_id, display_name) values (${ids[a.key]}, ${a.name})`
-      }
       const [hq] = await tx<{ id: string }[]>`
         insert into counsel.centers (is_headquarters, name, status) values (true, '인싸이트 본사', 'active') returning id`
       for (const a of SEED_ACCOUNTS) {
-        if (a.role) await tx`insert into counsel.center_members (center_id, user_id, member_role) values (${hq.id}, ${ids[a.key]}, ${a.role})`
+        if (a.role && !a.center) await tx`insert into counsel.center_members (center_id, user_id, member_role) values (${hq.id}, ${ids[a.key]}, ${a.role})`
       }
       // 이 트랜잭션 안에서는 관리자 계정으로 요청한 것처럼 쓰기 함수를 부른다
       await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: ids.admin, role: 'authenticated' })}, true)`
@@ -277,6 +274,17 @@ try {
     console.log(`시드 완료: 계정 ${SEED_ACCOUNTS.length}개, 센터 ${CENTERS.length}곳`)
     centersSeeded = true
   }
+  // 이름표와 센터 공용 계정의 소속, 본사 대표 전화. 이미 자료가 있는 DB 에서도 빠진 것만 채운다
+  await sql.begin(async (tx) => {
+    for (const a of SEED_ACCOUNTS) {
+      await tx`insert into counsel.profiles (user_id, display_name) values (${ids[a.key]}, ${a.name}) on conflict (user_id) do nothing`
+      if (!a.center) continue
+      await tx`insert into counsel.center_members (center_id, user_id, member_role)
+        select c.id, ${ids[a.key]}, ${a.role} from counsel.centers c
+        where c.name = ${a.center} and not exists (select 1 from counsel.center_members m where m.user_id = ${ids[a.key]} and m.left_at is null)`
+    }
+    await tx`update counsel.centers set phone = '02-0000-0100' where is_headquarters and phone is null`
+  })
 
   const [{ p, naverRows }] = await sql<{ p: number; naverRows: number }[]>`
     select (select count(*)::int from counsel.purchases) as p, (select count(*)::int from counsel.naver_product_orders) as "naverRows"`

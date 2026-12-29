@@ -32,7 +32,8 @@ export default function SessionProvider({ children }: { children: ReactNode }) {
   }, [load])
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut()
+    // 이 기기만 로그아웃한다. 센터는 한 계정을 PC와 휴대폰에서 함께 쓴다
+    await supabase.auth.signOut({ scope: 'local' })
   }, [])
 
   const value = useMemo<SessionValue>(() => ({ state, signIn, signOut }), [state, signIn, signOut])

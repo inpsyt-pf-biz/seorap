@@ -3,9 +3,10 @@ import { Box, Button, Paper, Stack, Typography } from '@mui/material'
 import { formatKstDateTime } from '@seorap-core/time.ts'
 import type { Center } from '@counsel-core/centers.ts'
 import { t } from '@counsel-core/copy.ko.ts'
-import { ASSIGNABLE_STATUSES } from '@counsel-core/purchases.ts'
+import { ASSIGNABLE_STATUSES, requestBlockText, type RequestBlock } from '@counsel-core/purchases.ts'
 import { actionLabel, allowedActions, methodLabel, type SessionAction } from '@counsel-core/sessions.ts'
 import type { SessionDetail } from '../lib/api'
+import { tokens } from '../theme/admin'
 import AssignDialog from './AssignDialog'
 import { Row } from './PurchaseSections'
 import SessionActionDialog from './SessionActionDialog'
@@ -16,11 +17,13 @@ type Props = {
   centers: Center[]
   canManage: boolean
   canAssign: boolean
+  // 센터에 요청할 수 없는 이유(신청서·동의·전화번호 없음). 있으면 배정 버튼 대신 이유를 보인다
+  block: RequestBlock | null
   onChanged: (message: string) => Promise<void>
 }
 
 // 구매 건의 상담 회차들. 회차마다 배정·예약 확정·변경·완료·불가·취소를 한다.
-export default function SessionsPanel({ sessions, centers, canManage, canAssign, onChanged }: Props) {
+export default function SessionsPanel({ sessions, centers, canManage, canAssign, block, onChanged }: Props) {
   const [acting, setActing] = useState<{ session: SessionDetail; action: SessionAction } | null>(null)
   const [assigning, setAssigning] = useState<SessionDetail | null>(null)
   const centerName = (id: string | null) => (id ? centers.find((c) => c.id === id)?.name ?? t('history.unknownCenter') : null)
@@ -37,7 +40,7 @@ export default function SessionsPanel({ sessions, centers, canManage, canAssign,
               <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{t('session.seq', { n: s.seq })}</Typography>
               <SessionStatusChip status={s.status} />
               <Box sx={{ flexGrow: 1 }} />
-              {assignable && (
+              {assignable && !block && (
                 <Button size="small" variant="outlined" onClick={() => setAssigning(s)}>
                   {t(s.center_id ? 'session.action.reassign' : 'session.action.assign')}
                 </Button>
@@ -49,6 +52,7 @@ export default function SessionsPanel({ sessions, centers, canManage, canAssign,
                 </Button>
               ))}
             </Stack>
+            {assignable && block && <Typography variant="body2" sx={{ mb: 1, color: tokens.tone.caution.fg }}>{requestBlockText(block)}</Typography>}
             <Row label="session.field.center" value={centerName(s.center_id)} />
             <Row label="session.field.scheduledAt" value={s.scheduled_at ? formatKstDateTime(s.scheduled_at) : null} />
             <Row label="session.field.method" value={methodLabel(s.method)} />

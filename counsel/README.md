@@ -42,6 +42,8 @@ deno task web
 |---|---|---|
 | 관리자 · 김관리 (`hq.admin@counsel.test`) | 인싸이트 관리자 | 센터 보기·등록·수정 |
 | 담당자 · 이담당 (`hq.manager@counsel.test`) | 인싸이트 담당자 | 센터 보기 |
+| 센터 · 마음숲 상담센터 (`center.maeum@counsel.test`) | 센터 공용 계정 | 자기 센터 상담 보기, 예약 확정 |
+| 센터 · 온담 청소년상담센터 (`center.ondam@counsel.test`) | 센터 공용 계정 | 같음(마음숲 건은 보이지 않는다) |
 | 소속 없음 · 최소속 (`nobody@counsel.test`) | 없음 | "소속 없음" 화면만 |
 
 비밀번호는 첫 시드 때 만들어져 `counsel/.env.local`의 `COUNSEL_SEED_PASSWORD`에 들어갑니다(커밋하지 않는 파일). 개발 모드에서는 탭마다 로그인이 따로라서, 탭별로 다른 계정을 띄워 볼 수 있습니다.
@@ -63,7 +65,7 @@ VITE_NAVER_MAPS_KEY_ID=<네이버 클라우드 Maps Application 의 Client ID>
 | 명령 | 하는 일 |
 |---|---|
 | `deno task db:start` / `db:stop` | 로컬 Supabase 켜기·끄기 (데이터는 남음) |
-| `deno task seed` | 가짜 계정 3개 + 협력센터 7곳 + 구매 건 15건. 센터·구매 건이 이미 있으면 그 부분은 건너뛴다 |
+| `deno task seed` | 가짜 계정 5개(본사 2, 센터 2, 소속 없음 1) + 협력센터 7곳 + 구매 건 15건. 센터·구매 건이 이미 있으면 그 부분은 건너뛴다 |
 | `deno task db:reset` | DB를 비우고 마이그레이션 + 시드를 다시 넣는다 |
 | `deno task web` | 화면(5180) |
 | `deno task check` | 규칙 시험, DB 권한 시험, 화면 타입 검사·린트·시험을 모두 돌린다. DB가 켜져 있어야 한다 |
@@ -92,6 +94,7 @@ counsel/
   docs/            가정 목록, 네이버 상품주문 칸 목록
   web/             화면 (Vite + React + MUI)
     src/pages/admin/counsel/   인싸이트 화면. 나중에 서랍 어드민으로 옮길 폴더
+    src/pages/center/          협력센터 화면(할 일, 시간 정하기, 확정된 상담)
     src/demo/      체험판 전용(가짜 DB·안내 띠·검수 의견). 평소 화면은 쓰지 않는다
 ```
 
@@ -108,17 +111,20 @@ counsel/
 - 네이버 주문 입구(`rpc_intake_naver_product_orders`), 검사 실시 현황 입구(`rpc_sync_purchase_tests`), 주문자 정보 지우기(`rpc_purge_naver_orderers`)는 연동 프로그램(`service_role`)만 부릅니다. 로그인한 직원은 관리자라도 못 부릅니다.
 - 누가 무엇을 할 수 있는지는 DB 표 `counsel.role_caps` 하나가 정합니다.
 
-  | 능력 | 관리자(`hq_admin`) | 담당자(`hq_manager`) |
-  |---|---|---|
-  | `center.manage` 센터 등록·수정 | O | |
-  | `purchase.manage` 구매 건 등록·시트 가져오기 | O | O |
-  | `session.assign` 센터 배정 | O | O |
-  | `session.manage` 예약 확정·변경·완료·불가·취소 | O | O |
-  | `note.write` 건 메모 | O | O |
-  | `settlement.view` 정산 예정 금액·수수료 보기 | O | |
+  | 능력 | 관리자(`hq_admin`) | 담당자(`hq_manager`) | 센터 공용(`center_scheduler`) |
+  |---|---|---|---|
+  | `center.manage` 센터 등록·수정 | O | | |
+  | `purchase.manage` 구매 건 등록·시트 가져오기 | O | O | |
+  | `session.assign` 센터 배정 | O | O | |
+  | `session.manage` 예약 확정·변경·완료·불가·취소 | O | O | |
+  | `session.book` 자기 센터 예약 요청을 확정 | | | O |
+  | `note.write` 건 메모 | O | O | |
+  | `settlement.view` 정산 예정 금액·수수료 보기 | O | | |
 
 - 상담 기록(`session_events`)과 건 메모(`purchase_notes`)는 덧붙이기만 됩니다. 고치거나 지우는 것은 DB가 막습니다.
-- 읽기 권한은 DB 행 단위 권한(RLS)이 정합니다. 본사 소속이면 전체 센터, 센터 소속이면 자기 센터만 봅니다(센터 계정은 MVP-3부터).
+- 읽기 권한은 DB 행 단위 권한(RLS)이 정합니다. 본사 소속만 표를 읽습니다.
+- 센터 계정은 표를 읽지 못하고, 정해진 칸만 돌려주는 함수 세 개(`rpc_center_sessions`, `rpc_center_session`, `rpc_center_update_session`)만 부릅니다. 자기 센터에 요청되었거나 확정된 건만 나오고, 신청한 이유와 상담 주제는 예약이 확정된 뒤에 나옵니다. 복용 약물·진단명과 결과지는 나오지 않습니다.
+- 센터 계정이 고객 정보를 열면 누가 언제 어느 건을 열었는지 `center_access_log`에 남습니다.
 - 소속을 끝내면(`left_at`) 다음 요청부터 바로 막힙니다.
 
 ## 주문자 정보
@@ -144,4 +150,4 @@ counsel/
 
 ## 다음 단계
 
-MVP-3: 센터 공용 계정 로그인(자기 센터 건만 보고 예약일 입력·변경, 상담 완료, 보고서 올리기). 네이버 응답 원본 보관은 연동 쪽 설계에서 따로 정합니다. 지금까지의 가정은 `docs/assumptions.md`에 있습니다.
+센터 화면에 희망일과 가능한 시간 표시, 예약 변경·안 받음·맡기 어려움, 휴대폰 화면을 더합니다. 네이버 응답 원본 보관은 연동 쪽 설계에서 따로 정합니다. 지금까지의 가정은 `docs/assumptions.md`에 있습니다.

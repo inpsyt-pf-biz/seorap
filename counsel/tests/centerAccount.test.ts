@@ -1,0 +1,318 @@
+// 센터 공용 계정이 자기 센터 건만, 정해진 칸만 보고 바꾸는지 DB 수준에서 확인한다. 화면을 거치지 않는 직접 호출도 같은 결과여야 한다.
+// 시험이 만든 구매 건은 구매 시 메모가 '[시험3]'이고, 끝나면 지운다(시연 시드는 건드리지 않는다).
+import { assert, assertEquals } from '@std/assert'
+import { createClient } from '@supabase/supabase-js'
+import postgres from 'postgres'
+import { requestBlock } from '../core/purchases.ts'
+import { localEnv, localStatus, SEED_ACCOUNTS } from '../scripts/local.ts'
+
+const status = await localStatus()
+const { password } = await localEnv()
+const opts = { db: { schema: 'counsel' }, auth: { persistSession: false, autoRefreshToken: false } }
+type Key = (typeof SEED_ACCOUNTS)[number]['key']
+const account = (key: Key) => SEED_ACCOUNTS.find((a) => a.key === key)!
+
+async function as(key: Key) {
+  const c = createClient(status.apiUrl, status.publishableKey, opts)
+  const { error } = await c.auth.signInWithPassword({ email: account(key).email, password })
+  if (error) throw error
+  return c
+}
+
+const anon = createClient(status.apiUrl, status.publishableKey, opts)
+const [admin, manager, nobody, one, two] = await Promise.all((['admin', 'manager', 'nobody', 'center1', 'center2'] as const).map(as))
+const sql = postgres(status.dbUrl, { max: 1, onnotice: () => {} })
+const MARK = '[시험3]'
+
+async function cleanup() {
+  await sql.begin(async (tx) => {
+    await tx`set local session_replication_role = replica`
+    await tx`create temp table gone on commit drop as select id from counsel.purchases where purchase_memo = ${MARK}`
+    await tx`create temp table gone_sessions on commit drop as select id from counsel.sessions where purchase_id in (select id from gone)`
+    await tx`delete from counsel.center_access_log where session_ids && (select coalesce(array_agg(id), '{}') from gone_sessions)`
+    await tx`delete from counsel.session_events where session_id in (select id from gone_sessions)`
+    for (const table of ['sessions', 'purchase_tests', 'purchase_notes', 'application_answers', 'application_sensitive', 'application_marketing', 'applications']) {
+      await tx`delete from ${tx('counsel.' + table)} where purchase_id in (select id from gone)`
+    }
+    await tx`delete from counsel.purchases where id in (select id from gone)`
+  })
+}
+
+// 신청서의 모든 칸을 서로 다른 글로 채워, 어느 칸이 새는지 글자로 찾을 수 있게 한다
+const APP = {
+  submitted_at: '2026-12-21T21:14:00+09:00', client_name: '시험고객', client_phone: '010-0000-7301', client_birth: '1994-03-11', residence: '비밀거주지', school: '비밀학교',
+  guardian_name: '시험보호자', guardian_phone: '010-0000-7302', test_name: '시험검사', counsel_field: '비밀주제', reason: '비밀이유', preferred_schedule: '평일 저녁',
+  preferred_method: '대면', counseling_experience: '비밀경험', expectation: '비밀기대', request_note: '비밀요청', consent_third_party: true, refund_policy_checked: true,
+  medication_diagnosis: '비밀약물', result_file_url: 'https://example.com/secret-result', referral_source: '비밀유입',
+}
+async function create(application: Record<string, unknown> | null = APP) {
+  const r = await manager.rpc('rpc_create_purchase', {
+    p_purchase_type: 'test_main', p_naver_product_order_id: null, p_product_name: '시험상품', p_test_option: '비밀검사옵션', p_counsel_option: '비밀상담옵션', p_paid_at: null,
+    p_purchase_memo: MARK, p_admin_memo: '비밀본사메모', p_application: application,
+  })
+  if (r.error) throw new Error(r.error.message)
+  const [s] = await sql<{ id: string; purchase_id: string }[]>`select id, purchase_id from counsel.sessions where purchase_id = ${r.data as string}`
+  return s
+}
+const assign = (who: typeof admin, ids: string[], center: string, note = '') => who.rpc('rpc_assign_sessions', { p_session_ids: ids, p_center_id: center, p_note: note })
+const versionOf = async (id: string) => (await sql<{ version: number }[]>`select version from counsel.sessions where id = ${id}`)[0].version
+async function hqUpdate(id: string, action: string, at: string | null = null, reason = '') {
+  const r = await manager.rpc('rpc_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: action, p_scheduled_at: at, p_method: at ? 'offline' : null, p_reason: reason })
+  assertEquals(r.error, null)
+}
+const book = async (who: typeof admin, id: string, over: Record<string, unknown> = {}) =>
+  who.rpc('rpc_center_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline', ...over })
+// 며칠 뒤 오후 7시(한국 시각)
+const slot = (days: number, time = '19:00') => {
+  const day = new Date(Date.now() + 9 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10)
+  return `${day}T${time}:00+09:00`
+}
+const list = async (who: typeof admin) => {
+  const r = await who.rpc('rpc_center_sessions')
+  assertEquals(r.error, null)
+  return r.data as { center: Record<string, unknown>; hq_phone: string | null; sessions: (Record<string, unknown> & { id: string })[] }
+}
+const seen = async (who: typeof admin, id: string) => (await list(who)).sessions.find((s) => s.id === id)
+const detail = (who: typeof admin, id: string) => who.rpc('rpc_center_session', { p_session_id: id })
+const keys = (o: unknown) => Object.keys(o as Record<string, unknown>).sort()
+const code = (r: { error: { message: string } | null }) => r.error?.message
+
+const LIST_BASE = ['client_name', 'id', 'method', 'scheduled_at', 'seq', 'seq_count', 'status']
+const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'guardian_name', 'guardian_phone', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
+const LIST_CONFIRMED = [...LIST_BASE, 'tests_left', 'tests_total'].sort()
+const DETAIL_CANCELLED = [...LIST_BASE, 'version'].sort()
+const DETAIL_REQUESTED = [...LIST_REQUESTED, 'client_birth', 'events', 'tests_pending', 'version'].sort()
+const DETAIL_CONFIRMED = [...DETAIL_REQUESTED, 'counsel_field', 'expectation', 'reason', 'tests'].sort()
+
+Deno.test({
+  name: 'counsel 센터 공용 계정',
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async (t) => {
+    await cleanup()
+    const centers = await sql<{ id: string; name: string }[]>`select id, name from counsel.centers`
+    const idOf = (key: Key) => centers.find((c) => c.name === account(key).center)!.id
+    const [A, B] = [idOf('center1'), idOf('center2')]
+    try {
+      await t.step('센터 맥락: 자기 센터 소속과 예약 확정 능력 하나만 있다', async () => {
+        const ctx = (await one.rpc('my_context')).data
+        assertEquals([ctx.membership.center_id, ctx.membership.is_headquarters, ctx.membership.role], [A, false, 'center_scheduler'])
+        assertEquals(ctx.caps, ['session.book'])
+      })
+
+      await t.step('표를 바로 읽으면 자기 이름표와 소속 한 줄 말고는 아무것도 나오지 않는다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        const tables = await sql<{ name: string }[]>`select table_name as name from information_schema.tables where table_schema = 'counsel' order by 1`
+        assert(tables.length > 20)
+        for (const { name } of tables) {
+          const r = await one.from(name).select('*')
+          if (name === 'profiles' || name === 'center_members') assertEquals(r.data?.length, 1, name)
+          else assertEquals(r.error ? r.error.code : r.data, r.error ? '42501' : [], name)
+        }
+        // 읽을 수 있는 표에도 쓸 수는 없다
+        assertEquals((await one.from('center_members').update({ center_id: B }).eq('center_id', A)).error?.code, '42501')
+        assertEquals((await one.from('sessions').update({ status: 'confirmed' }).eq('id', s.id)).error?.code, '42501')
+      })
+
+      await t.step('본사 함수는 센터 계정으로 부를 수 없다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        assertEquals(code(await assign(one, [s.id], B)), 'COUNSEL:FORBIDDEN')
+        const bad = await one.rpc('rpc_update_session', { p_session_id: s.id, p_version: await versionOf(s.id), p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline', p_reason: '' })
+        assertEquals(code(bad), 'COUNSEL:FORBIDDEN')
+        assertEquals(code(await one.rpc('rpc_add_purchase_note', { p_purchase_id: s.purchase_id, p_body: 'x' })), 'COUNSEL:FORBIDDEN')
+        // 로그인한 사람이 부를 수 있는 함수는 모두 능력을 확인하거나 센터 전용이다
+        const open = await sql<{ name: string; body: string }[]>`
+          select p.proname as name, pg_get_functiondef(p.oid) as body from pg_proc p
+          where p.pronamespace = 'counsel'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')`
+        assert(open.length > 10)
+        for (const f of open) assert(f.name === 'my_context' || /has_cap\(|_require_/.test(f.body), f.name)
+      })
+
+      await t.step('센터 함수는 센터 계정만 부른다: 본사·소속 없음은 거부, 로그인하지 않으면 실행 권한이 없다', async () => {
+        const id = crypto.randomUUID()
+        for (const who of [admin, manager, nobody]) {
+          assertEquals(code(await who.rpc('rpc_center_sessions')), 'COUNSEL:FORBIDDEN')
+          assertEquals(code(await detail(who, id)), 'COUNSEL:FORBIDDEN')
+          assertEquals(code(await who.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline' })), 'COUNSEL:FORBIDDEN')
+        }
+        assertEquals((await anon.rpc('rpc_center_sessions')).error?.code, '42501')
+        assertEquals((await detail(anon, id)).error?.code, '42501')
+        assertEquals((await anon.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_method: 'offline' })).error?.code, '42501')
+      })
+
+      await t.step('요청할 수 없는 회차: 신청서·동의·전화번호가 없으면 배정하지 않고 이유를 돌려준다. 화면 규칙과 같다', async () => {
+        const cases = [
+          { app: null, reason: 'no_application' },
+          { app: { ...APP, consent_third_party: false }, reason: 'no_consent' },
+          { app: { ...APP, client_phone: '', guardian_phone: ' ' }, reason: 'no_phone' },
+        ]
+        for (const { app, reason } of cases) {
+          const s = await create(app)
+          assertEquals((await assign(manager, [s.id], A)).data, { assigned: 0, skipped: 0, blocked: [{ session_id: s.id, reason }] })
+          assertEquals(requestBlock(app as Parameters<typeof requestBlock>[0]), reason)
+          assertEquals((await sql`select status, center_id from counsel.sessions where id = ${s.id}`)[0], { status: 'unassigned', center_id: null })
+          assertEquals(await seen(one, s.id), undefined)
+        }
+        // 보호자 번호만 있어도 전화할 수 있다
+        const s = await create({ ...APP, client_phone: '' })
+        assertEquals((await assign(manager, [s.id, crypto.randomUUID()], A)).data, { assigned: 1, skipped: 1, blocked: [] })
+      })
+
+      await t.step('예약 요청: 받은 센터의 목록과 상세에만 나오고, 확정 전에는 신청 이유·주제의 칸 이름도 없다', async () => {
+        const s = await create()
+        assertEquals(await seen(one, s.id), undefined)
+        await assign(manager, [s.id], A, '희망하신 날에 맞춰 주세요')
+        const row = await seen(one, s.id)
+        assertEquals(keys(row), LIST_REQUESTED)
+        assertEquals([row!.client_name, row!.client_phone, row!.guardian_phone, row!.note, row!.product_name, row!.seq_count], ['시험고객', '010-0000-7301', '010-0000-7302', '희망하신 날에 맞춰 주세요', '시험상품', 1])
+        const d = await detail(one, s.id)
+        assertEquals(keys(d.data), DETAIL_REQUESTED)
+        assertEquals(d.data.events.map((e: { kind: string; by_center: boolean }) => [e.kind, e.by_center]), [['assigned', false]])
+        assertEquals(keys(d.data.events[0]), ['at', 'by_center', 'id', 'kind', 'to_scheduled_at', 'to_status'])
+        assert(!JSON.stringify([row, d.data]).includes('비밀') && !JSON.stringify([row, d.data]).includes('secret'))
+        // 다른 센터에는 없는 건과 똑같이 보인다
+        assertEquals(await seen(two, s.id), undefined)
+        const [other, none] = [await detail(two, s.id), await detail(two, crypto.randomUUID())]
+        assertEquals([other.error, other.data], [none.error, none.data])
+        assertEquals(code(other), 'COUNSEL:NOT_FOUND')
+        assertEquals(code(await book(two, s.id)), 'COUNSEL:NOT_FOUND')
+      })
+
+      await t.step('자기 센터 정보와 인싸이트 대표 전화만 함께 온다', async () => {
+        const r = await list(one)
+        assertEquals(keys(r), ['center', 'hq_phone', 'sessions'])
+        assertEquals(keys(r.center), ['address', 'name', 'operating_hours', 'phone'])
+        assertEquals([r.center.name, r.hq_phone], [account('center1').name, '02-0000-0100'])
+      })
+
+      await t.step('예약 확정: 방식·일시를 꼭 받고, 지난 시각·1년 뒤·30분 단위가 아닌 시각과 다른 일은 거부한다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        const bad = [
+          { p_method: null }, { p_scheduled_at: null }, { p_method: 'phone' }, { p_scheduled_at: slot(-1) }, { p_scheduled_at: slot(400) }, { p_scheduled_at: 'infinity' },
+          { p_scheduled_at: slot(3, '19:15') }, { p_scheduled_at: slot(3, '19:00').replace(':00+', ':01+') },
+          { p_action: 'cancel' }, { p_action: 'complete' }, { p_action: 'unable' }, { p_action: 'reschedule' }, { p_action: null },
+        ]
+        for (const over of bad) assertEquals(code(await book(one, s.id, over)), 'COUNSEL:INVALID_INPUT', JSON.stringify(over))
+        assertEquals(code(await book(one, s.id, { p_version: 99 })), 'COUNSEL:VERSION_CONFLICT')
+        assertEquals((await sql`select status from counsel.sessions where id = ${s.id}`)[0].status, 'requested')
+
+        assertEquals((await book(one, s.id)).data, await versionOf(s.id))
+        // 확정한 건을 다시 확정하지 못한다
+        assertEquals(code(await book(one, s.id)), 'COUNSEL:INVALID_TRANSITION')
+        // 인싸이트에 바로 보인다: 상태·일시·방식과, 누가 바꿨는지
+        const hq = await manager.from('sessions').select('status, scheduled_at, method, center_id').eq('id', s.id).single()
+        assertEquals([hq.data!.status, Date.parse(hq.data!.scheduled_at), hq.data!.method, hq.data!.center_id], ['confirmed', Date.parse(slot(3)), 'offline', A])
+        const ev = await manager.from('session_events').select('kind, from_status, to_status, actor, to_scheduled_at').eq('session_id', s.id).order('id', { ascending: false }).limit(1).single()
+        assertEquals([ev.data!.kind, ev.data!.from_status, ev.data!.to_status, ev.data!.actor], ['status_changed', 'requested', 'confirmed', (await one.auth.getUser()).data.user!.id])
+      })
+
+      await t.step('두 창에서 함께 확정하면 한 번만 되고, 늦은 쪽은 거부된다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        const both = await Promise.all([book(one, s.id, { p_scheduled_at: slot(3) }), book(one, s.id, { p_scheduled_at: slot(4) })])
+        assertEquals(both.map((r) => code(r) ?? 'ok').sort(), ['COUNSEL:VERSION_CONFLICT', 'ok'])
+        assertEquals((await sql`select count(*)::int as n from counsel.session_events where session_id = ${s.id} and to_status = 'confirmed'`)[0].n, 1)
+      })
+
+      await t.step('확정 뒤: 신청 이유·기대·주제와 검사 상태가 열리고, 약물·유입·본사 메모·결과지는 여전히 없다', async () => {
+        const s = await create()
+        await sql`insert into counsel.purchase_tests (purchase_id, source_ref, test_name, unit_no, exam_status, respondent_name, result_url) values
+          (${s.purchase_id}, ${`t3:${s.id}:1`}, '시험검사', 1, 'completed', '비밀응시자', 'https://example.com/secret-1'),
+          (${s.purchase_id}, ${`t3:${s.id}:2`}, '시험검사', 2, 'unused', null, null),
+          (${s.purchase_id}, ${`t3:${s.id}:3`}, '시험검사', 3, 'deleted', null, null)`
+        await assign(manager, [s.id], A)
+        assertEquals((await detail(one, s.id)).data.tests_pending, true)
+        assertEquals((await book(one, s.id)).error, null)
+        const row = await seen(one, s.id)
+        assertEquals(keys(row), LIST_CONFIRMED)
+        assertEquals([row!.tests_total, row!.tests_left], [2, 1])
+        const d = (await detail(one, s.id)).data
+        assertEquals(keys(d), DETAIL_CONFIRMED)
+        assertEquals([d.reason, d.expectation, d.counsel_field], ['비밀이유', '비밀기대', '비밀주제'])
+        assertEquals(d.tests, [{ test_name: '시험검사', unit_no: 1, exam_status: 'completed' }, { test_name: '시험검사', unit_no: 2, exam_status: 'unused' }])
+        assertEquals(d.events.map((e: { to_status: string; by_center: boolean }) => [e.to_status, e.by_center]), [['confirmed', true], ['requested', false]])
+        const text = JSON.stringify(d)
+        for (const no of ['비밀약물', '비밀유입', '비밀본사메모', '비밀거주지', '비밀학교', '비밀경험', '비밀요청', '비밀검사옵션', '비밀상담옵션', '비밀응시자', 'secret']) assert(!text.includes(no), no)
+        // 상담 완료 뒤에도 같은 칸을 본다
+        await hqUpdate(s.id, 'complete')
+        assertEquals(keys((await detail(one, s.id)).data), DETAIL_CONFIRMED)
+        assertEquals(code(await detail(two, s.id)), 'COUNSEL:NOT_FOUND')
+      })
+
+      await t.step('다른 센터로 넘기면 이전 센터에서 바로 사라지고, 새 센터에는 이전 센터의 이름·남긴 말·사유가 없다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A, '첫번째센터에남긴말')
+        await assign(manager, [s.id], B, '두번째센터에남긴말')
+        assertEquals([await seen(one, s.id), code(await detail(one, s.id)), code(await book(one, s.id))], [undefined, 'COUNSEL:NOT_FOUND', 'COUNSEL:NOT_FOUND'])
+        const d = (await detail(two, s.id)).data
+        assertEquals([d.note, d.events.length], ['두번째센터에남긴말', 1])
+        // 상담 불가로 돌려받으면 그 센터에서도 사라지고, 다시 첫 센터로 보내면 새 요청만 보인다
+        await hqUpdate(s.id, 'unable', null, '두번째센터의사유')
+        assertEquals([await seen(two, s.id), code(await detail(two, s.id)), code(await book(two, s.id))], [undefined, 'COUNSEL:NOT_FOUND', 'COUNSEL:NOT_FOUND'])
+        await assign(manager, [s.id], A, '다시보낸말')
+        const again = (await detail(one, s.id)).data
+        assertEquals([again.note, again.events.length], ['다시보낸말', 1])
+        const text = JSON.stringify([d, again])
+        for (const no of ['첫번째센터에남긴말', '두번째센터의사유', B]) assert(!text.includes(no), no)
+        assert(!JSON.stringify(again).includes(account('center2').name))
+      })
+
+      await t.step('취소: 요청이나 확정 뒤에 취소되면 취소된 사실만 남고, 상담 불가 뒤의 취소는 보이지 않는다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        assertEquals((await book(one, s.id)).error, null)
+        await hqUpdate(s.id, 'cancel', null, '비밀취소사유')
+        assertEquals(keys(await seen(one, s.id)), LIST_BASE)
+        assertEquals(keys((await detail(one, s.id)).data), DETAIL_CANCELLED)
+        assertEquals(code(await book(one, s.id)), 'COUNSEL:INVALID_TRANSITION')
+        const u = await create()
+        await assign(manager, [u.id], A)
+        await hqUpdate(u.id, 'unable', null, '일정 없음')
+        await hqUpdate(u.id, 'cancel', null, '환불')
+        assertEquals([await seen(one, u.id), code(await detail(one, u.id))], [undefined, 'COUNSEL:NOT_FOUND'])
+      })
+
+      await t.step('소속을 끝내거나 센터 계약이 끝나면 바로 막힌다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        const uid = (await one.auth.getUser()).data.user!.id
+        const blocked = async () => {
+          assertEquals([code(await one.rpc('rpc_center_sessions')), code(await detail(one, s.id)), code(await book(one, s.id))], Array(3).fill('COUNSEL:FORBIDDEN'))
+        }
+        try {
+          await sql`update counsel.center_members set left_at = now() where user_id = ${uid} and left_at is null`
+          await blocked()
+        } finally {
+          await sql`update counsel.center_members set left_at = null where user_id = ${uid} and center_id = ${A}`
+        }
+        try {
+          await sql`update counsel.centers set status = 'terminated' where id = ${A}`
+          await blocked()
+        } finally {
+          await sql`update counsel.centers set status = 'active' where id = ${A}`
+        }
+        assertEquals((await seen(one, s.id))?.id, s.id)
+      })
+
+      await t.step('고객 정보를 열면 누가 언제 어느 건을 열었는지 남고, 고치거나 지우지 못한다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        await list(one)
+        await detail(one, s.id)
+        await detail(two, s.id)
+        const log = await sql<{ id: string; kind: string; user_id: string }[]>`select id, kind, user_id from counsel.center_access_log where ${s.id} = any (session_ids) order by id`
+        assertEquals([log.map((x) => x.kind), new Set(log.map((x) => x.user_id)).size], [['list', 'detail'], 1])
+        for (const q of [() => sql`delete from counsel.center_access_log where id = ${log[0].id}`, () => sql`update counsel.center_access_log set kind = 'list' where id = ${log[0].id}`]) {
+          assertEquals(await q().then(() => 'ok', (e: Error) => e.message), 'COUNSEL:APPEND_ONLY')
+        }
+        assertEquals((await admin.from('center_access_log').select('id')).error?.code, '42501')
+      })
+    } finally {
+      await cleanup()
+      await sql.end()
+    }
+  },
+})

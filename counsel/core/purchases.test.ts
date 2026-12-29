@@ -1,9 +1,9 @@
 import { assertEquals } from '@std/assert'
 import {
   CENTER_NONE, EMPTY_APPLICATION, EMPTY_PURCHASE_FILTER, EMPTY_PURCHASE_INPUT, ORDER_CLAIM, ORDER_NONE, ORDER_REVIEW, PURCHASE_TYPES,
-  SESSION_STATUSES, STAGE_TEST_ONLY, STAGE_TODO, STAGE_UNASSIGNED, TYPE_UNCLASSIFIED, byTodo, examDeadline, purchaseTodo, assignableSessionIds, clientLabel, contactLabel, countByStage, filterPurchases, mainSession, periodRange,
+  SESSION_STATUSES, STAGE_TEST_ONLY, STAGE_TODO, STAGE_UNASSIGNED, TYPE_UNCLASSIFIED, byTodo, examDeadline, purchaseTodo, assignableSessionIds, blockedSessions, requestBlock, clientLabel, contactLabel, countByStage, filterPurchases, mainSession, periodRange,
   purchaseStage, purchaseTypeLabel, sessionProgress, testNames,
-  validatePurchaseInput, type NaverSummary, type PurchaseRow, type SessionStatus,
+  validatePurchaseInput, type ApplicationSummary, type NaverSummary, type PurchaseRow, type SessionStatus,
 } from './purchases.ts'
 
 const sql = Deno.readTextFileSync(new URL('../supabase/migrations/20261012000003_purchases_sessions.sql', import.meta.url))
@@ -25,7 +25,7 @@ const row = (id: string, status: SessionStatus, opts: Partial<{ center: string; 
   naver_orderers: null,
   purchase_tests: [],
   applications: opts.client || opts.guardian || opts.test
-    ? { client_name: opts.client ?? null, client_phone: opts.phone ?? null, guardian_name: opts.guardian ?? null, guardian_phone: null, test_name: opts.test ?? null, submitted_at: null, residence: null, preferred_method: null, preferred_schedule: null }
+    ? { client_name: opts.client ?? null, client_phone: opts.phone ?? null, guardian_name: opts.guardian ?? null, guardian_phone: null, test_name: opts.test ?? null, submitted_at: null, residence: null, preferred_method: null, preferred_schedule: null, consent_third_party: true }
     : null,
   sessions: [{ id: `${id}-s`, seq: 1, status, center_id: opts.center ?? null, scheduled_at: null }],
 })
@@ -74,8 +74,16 @@ Deno.test('목록 표시 도우미', () => {
   assertEquals(mainSession(ss('completed', 'completed', 'cancelled'))?.id, 'x2')
   assertEquals(mainSession(ss('cancelled', 'cancelled'))?.id, 'x1')
   assertEquals(sessionProgress(ss('completed', 'requested', 'cancelled')), { total: 2, completed: 1 })
-  const multi = [{ id: 'p1', ...ss('requested', 'unassigned', 'confirmed') }, { id: 'p2', ...ss('unable') }, { id: 'p3', ...ss('unassigned') }]
+  const app = (over: Partial<ApplicationSummary> = {}): ApplicationSummary => ({ ...rows[0].applications!, client_phone: '010-0000-0001', ...over })
+  const multi = [
+    { id: 'p1', applications: app(), ...ss('requested', 'unassigned', 'confirmed') }, { id: 'p2', applications: app(), ...ss('unable') }, { id: 'p3', applications: app(), ...ss('unassigned') },
+    { id: 'p4', applications: null, ...ss('unassigned', 'cancelled') }, { id: 'p5', applications: app({ consent_third_party: false }), ...ss('requested', 'unassigned') },
+  ]
   assertEquals(assignableSessionIds(multi, new Set(['p1', 'p2'])), ['x1', 'x2', 'x1'])
+  // 신청서·동의·전화번호가 없는 건은 배정에서 빠지고 이유마다 센다
+  assertEquals(assignableSessionIds(multi, new Set(['p4', 'p5'])), [])
+  assertEquals(blockedSessions(multi, new Set(['p1', 'p4', 'p5'])), [{ reason: 'no_application', count: 1 }, { reason: 'no_consent', count: 2 }])
+  assertEquals([app(), app({ client_phone: ' ' }), app({ client_phone: null, guardian_phone: '010-0000-0002' })].map(requestBlock), [null, 'no_phone', null])
 })
 
 Deno.test('등록 입력 검사', () => {

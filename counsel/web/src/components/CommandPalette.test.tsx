@@ -7,7 +7,7 @@ import CommandPalette from './CommandPalette'
 
 const purchase: PurchaseRow = {
   id: 'p1', purchase_type: 'counsel_main', product_name: 'STS 커플 기질검사 + 해석상담', paid_at: '2026-10-19T12:14:00Z', source: 'naver', created_at: '2026-10-19T12:14:00Z',
-  applications: { client_name: '김예시', client_phone: '010-4821-3307', guardian_name: null, guardian_phone: null, test_name: null, submitted_at: null, residence: null, preferred_method: null, preferred_schedule: null },
+  applications: { client_name: '김예시', client_phone: '010-4821-3307', guardian_name: null, guardian_phone: null, test_name: null, submitted_at: null, residence: null, preferred_method: null, preferred_schedule: null, consent_third_party: true },
   naver_product_orders: { naver_product_order_id: '2026101921140381', product_order_status: 'PAYED', claim_status: null, option_name: null, needs_review: false },
   naver_orderers: null, purchase_tests: [], sessions: [],
 }

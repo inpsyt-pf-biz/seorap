@@ -54,8 +54,11 @@ export async function localEnv(): Promise<LocalEnv> {
   return { password: all.COUNSEL_SEED_PASSWORD, piiEncKey: all.COUNSEL_PII_ENC_KEY, piiHmacKey: all.COUNSEL_PII_HMAC_KEY }
 }
 
+// center 가 있으면 그 협력센터의 공용 계정이다(센터마다 계정 1개)
 export const SEED_ACCOUNTS = [
-  { key: 'admin', email: 'hq.admin@counsel.test', name: '김관리', role: 'hq_admin', label: '관리자 · 김관리' },
-  { key: 'manager', email: 'hq.manager@counsel.test', name: '이담당', role: 'hq_manager', label: '담당자 · 이담당' },
-  { key: 'nobody', email: 'nobody@counsel.test', name: '최소속', role: null, label: '소속 없음 · 최소속' },
+  { key: 'admin', email: 'hq.admin@counsel.test', name: '김관리', role: 'hq_admin', center: null, label: '관리자 · 김관리' },
+  { key: 'manager', email: 'hq.manager@counsel.test', name: '이담당', role: 'hq_manager', center: null, label: '담당자 · 이담당' },
+  { key: 'center1', email: 'center.maeum@counsel.test', name: '마음숲 상담센터', role: 'center_scheduler', center: '마음숲 상담센터', label: '센터 · 마음숲 상담센터' },
+  { key: 'center2', email: 'center.ondam@counsel.test', name: '온담 청소년상담센터', role: 'center_scheduler', center: '온담 청소년상담센터', label: '센터 · 온담 청소년상담센터' },
+  { key: 'nobody', email: 'nobody@counsel.test', name: '최소속', role: null, center: null, label: '소속 없음 · 최소속' },
 ] as const

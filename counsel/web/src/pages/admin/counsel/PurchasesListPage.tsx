@@ -13,7 +13,7 @@ import { examLines } from '@counsel-core/exams.ts'
 import { PRODUCT_ORDER_STATUSES, naverCodeLabel, orderStatusText, orderTone } from '@counsel-core/naverOrder.ts'
 import {
   CENTER_NONE, EMPTY_PURCHASE_FILTER, ORDER_CLAIM, ORDER_NONE, ORDER_REVIEW, PURCHASE_TYPES, STAGE_TODO, TYPE_UNCLASSIFIED,
-  PERIODS, assignableSessionIds, byTodo, periodRange, purchaseTodo, clientLabel, contactLabel, countByStage, filterPurchases, purchaseTypeLabel, testNames,
+  PERIODS, assignableSessionIds, blockedSessions, blockedText, byTodo, periodRange, purchaseTodo, clientLabel, contactLabel, countByStage, filterPurchases, purchaseTypeLabel, testNames,
   type PurchaseFilter, type PurchaseRow,
 } from '@counsel-core/purchases.ts'
 import AssignDialog from '../../../components/AssignDialog'
@@ -109,6 +109,7 @@ export default function PurchasesListPage() {
     return n
   })
   const sessionIds = assignableSessionIds(rows ?? [], selected)
+  const blocked = blockedSessions(rows ?? [], selected)
   // Ctrl+K 의 '이 화면' 명령: 기간, 구글시트 가져오기, 고른 건 배정
   usePageCommands(() => [
     ...PERIODS.map((p) => ({ id: `period-${p}`, label: t('palette.period', { name: t(`purchases.period.${p}` as CopyKey) }), keywords: '기간', run: () => change(periodRange(p, today)) })),
@@ -167,6 +168,7 @@ export default function PurchasesListPage() {
       {canAssign && selected.size > 0 && (
         <Paper sx={{ px: 2.5, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5 }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('purchases.selected', { n: selected.size })}</Typography>
+          {blocked.length > 0 && <Typography variant="body2" sx={{ color: tokens.tone.caution.fg }}>{blockedText(blocked)}</Typography>}
           <Box sx={{ flexGrow: 1 }} />
           <Button size="small" onClick={() => setSelected(new Set())}>{t('purchases.clearSelection')}</Button>
           <Button size="small" variant="contained" disabled={sessionIds.length === 0} onClick={() => setAssignOpen(true)}>{t('purchases.assign')}</Button>
@@ -297,7 +299,7 @@ export default function PurchasesListPage() {
         </Paper>
       )}
 
-      <AssignDialog open={assignOpen} sessionIds={sessionIds} centers={centers} onClose={() => setAssignOpen(false)}
+      <AssignDialog open={assignOpen} sessionIds={sessionIds} blocked={blocked} centers={centers} onClose={() => setAssignOpen(false)}
         onDone={(m) => { setAssignOpen(false); setSelected(new Set()); notify(m); load() }} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)}
         onDone={(m) => { setImportOpen(false); notify(m); load() }} />

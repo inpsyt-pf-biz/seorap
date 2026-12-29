@@ -38,6 +38,7 @@ export type ApplicationSummary = {
   residence: string | null
   preferred_method: string | null
   preferred_schedule: string | null
+  consent_third_party: boolean
 }
 
 export type NaverSummary = {
@@ -66,7 +67,7 @@ export type PurchaseRow = {
 
 export const PURCHASE_LIST_COLUMNS =
   'id, purchase_type, product_name, paid_at, source, created_at, '
-  + 'applications(client_name, client_phone, guardian_name, guardian_phone, test_name, submitted_at, residence, preferred_method, preferred_schedule), '
+  + 'applications(client_name, client_phone, guardian_name, guardian_phone, test_name, submitted_at, residence, preferred_method, preferred_schedule, consent_third_party), '
   + 'naver_product_orders(naver_product_order_id, product_order_status, claim_status, option_name, needs_review), naver_orderers(name_masked, tel_masked), '
   + 'purchase_tests(test_name, unit_no, exam_status), sessions(id, seq, status, center_id, scheduled_at)'
 
@@ -85,12 +86,43 @@ export function sessionProgress(p: Pick<PurchaseRow, 'sessions'>): { total: numb
   return { total: live.length, completed: live.filter((s) => s.status === 'completed').length }
 }
 
+// 센터에 예약을 요청할 수 없는 이유. 센터가 전화하려면 신청서·개인정보 제3자 제공 동의·전화번호가 모두 있어야 한다.
+// DB 함수 counsel_private._request_block(20261229000001)과 같은 규칙이고, 최종 판정은 DB가 한다
+export const REQUEST_BLOCKS = ['no_application', 'no_consent', 'no_phone'] as const
+export type RequestBlock = (typeof REQUEST_BLOCKS)[number]
+
+export function requestBlock(a: Pick<ApplicationSummary, 'client_phone' | 'guardian_phone' | 'consent_third_party'> | null): RequestBlock | null {
+  if (!a) return 'no_application'
+  if (!a.consent_third_party) return 'no_consent'
+  return a.client_phone?.trim() || a.guardian_phone?.trim() ? null : 'no_phone'
+}
+
+export function requestBlockText(b: RequestBlock): string {
+  return t(`assign.block.${b}` as CopyKey)
+}
+
+// '3회차는 요청할 수 없어요(신청서 없음 2, 전화번호 없음 1)'
+export function blockedText(list: { reason: RequestBlock; count: number }[]): string {
+  return t('assign.blocked', {
+    n: list.reduce((sum, x) => sum + x.count, 0),
+    reasons: list.map((x) => t(`assign.blockedShort.${x.reason}` as CopyKey, { n: x.count })).join(', '),
+  })
+}
+
+type AssignRow = Pick<PurchaseRow, 'id' | 'sessions' | 'applications'>
+const assignable = (r: AssignRow) => [...r.sessions].sort((a, b) => a.seq - b.seq).filter((s) => ASSIGNABLE_STATUSES.includes(s.status))
+
 // 고른 구매 건들에서 배정할 수 있는 회차를 모두 모은다(한 구매 건의 남은 회차는 같은 센터로 간다)
-export function assignableSessionIds(rows: Pick<PurchaseRow, 'id' | 'sessions'>[], selected: Set<string>): string[] {
-  return rows.filter((r) => selected.has(r.id))
-    .flatMap((r) => [...r.sessions].sort((a, b) => a.seq - b.seq))
-    .filter((s) => ASSIGNABLE_STATUSES.includes(s.status))
-    .map((s) => s.id)
+export function assignableSessionIds(rows: AssignRow[], selected: Set<string>): string[] {
+  return rows.filter((r) => selected.has(r.id) && !requestBlock(r.applications)).flatMap(assignable).map((s) => s.id)
+}
+
+// 고른 구매 건들 가운데 요청할 수 없는 회차 수를 이유마다 센다. 배정할 회차가 없는 건(완료·취소)은 세지 않는다
+export function blockedSessions(rows: AssignRow[], selected: Set<string>): { reason: RequestBlock; count: number }[] {
+  const picked = rows.filter((r) => selected.has(r.id))
+  return REQUEST_BLOCKS
+    .map((reason) => ({ reason, count: picked.filter((r) => requestBlock(r.applications) === reason).flatMap(assignable).length }))
+    .filter((x) => x.count > 0)
 }
 
 // 이름 칸: 내담자 이름, 없으면 보호자 이름, 신청서가 아직 없으면 네이버 주문자(가린 이름)

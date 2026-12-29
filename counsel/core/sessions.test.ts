@@ -2,7 +2,7 @@ import { assertEquals } from '@std/assert'
 import { SESSION_STATUSES } from './purchases.ts'
 import { ACTIONS_BY_STATUS, SESSION_ACTIONS, actionLabel, allowedActions, kstLocalToIso, validateSessionAction } from './sessions.ts'
 
-const sql = Deno.readTextFileSync(new URL('../supabase/migrations/20261012000005_mvp2_sessions_notes_inbox.sql', import.meta.url))
+const sql = Deno.readTextFileSync(new URL('../supabase/migrations/20261229000001_center_booking.sql', import.meta.url))
 
 // DB 함수의 분기 "p_action = 'x' and s.status in (...)" 를 읽어 화면 규칙과 맞춰 본다
 function dbRules(): Record<string, string[]> {

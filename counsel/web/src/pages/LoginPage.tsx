@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { Alert, Box, Button, Divider, Paper, Stack, TextField, Typography } from '@mui/material'
 import { t } from '@counsel-core/copy.ko.ts'
 import DemoBanner from '../components/DemoBanner'
@@ -20,21 +20,21 @@ function devAccounts(): DevAccount[] {
 
 export default function LoginPage() {
   const { state, signIn } = useSession()
-  const navigate = useNavigate()
+  const from = (useLocation().state as { from?: string } | null)?.from ?? '/'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  if (state.status === 'ready') return <Navigate to="/" replace />
+  if (state.status === 'ready') return <Navigate to={from} replace />
 
   const submit = async (e: string, p: string) => {
     setBusy(true)
     setFailed(false)
     const ok = await signIn(e, p)
     setBusy(false)
-    if (ok) navigate('/', { replace: true })
-    else setFailed(true)
+    // 로그인되면 위의 Navigate 가 원래 열려던 주소로 보낸다
+    if (!ok) setFailed(true)
   }
 
   const onSubmit = (ev: FormEvent) => {

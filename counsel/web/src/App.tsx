@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { t } from '@counsel-core/copy.ko.ts'
 import { ErrorBox, Loading } from './components/PageState'
 import LoginPage from './pages/LoginPage'
@@ -16,16 +16,20 @@ import InboxPage from './pages/admin/counsel/InboxPage'
 import PurchaseDetailPage from './pages/admin/counsel/PurchaseDetailPage'
 import PurchaseFormPage from './pages/admin/counsel/PurchaseFormPage'
 import PurchasesListPage from './pages/admin/counsel/PurchasesListPage'
-import { hasCap, isHq, useSession } from './shell/session'
+import CenterShell from './pages/center/CenterShell'
+import SessionPage from './pages/center/SessionPage'
+import TodoPage from './pages/center/TodoPage'
+import { hasCap, isCenter, isHq, useSession, type SessionState } from './shell/session'
 
 // 화면 가드는 길 안내일 뿐이다. 데이터는 DB 행 단위 권한과 쓰기 함수가 지킨다.
-function RequireHq({ children }: { children: ReactNode }) {
+// 로그인하지 않았으면 로그인한 뒤 이 주소로 돌아오게 하고, 볼 수 없는 계정이면 그 계정의 첫 화면으로 보낸다.
+function Require({ allow, children }: { allow: (state: SessionState) => boolean; children: ReactNode }) {
   const { state } = useSession()
+  const location = useLocation()
   if (state.status === 'loading') return <Loading />
   if (state.status === 'error') return <ErrorBox message={t('error.generic')} />
-  if (state.status === 'signedOut') return <Navigate to="/login" replace />
-  if (!isHq(state)) return <Navigate to="/no-membership" replace />
-  return children
+  if (state.status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  return allow(state) ? children : <Navigate to="/" replace />
 }
 
 function RequireCap({ cap, children }: { cap: string; children: ReactNode }) {
@@ -38,7 +42,7 @@ function Home() {
   if (state.status === 'loading') return <Loading />
   if (state.status === 'error') return <ErrorBox message={t('error.generic')} />
   if (state.status === 'signedOut') return <Navigate to="/login" replace />
-  return <Navigate to={isHq(state) ? '/admin/counsel/centers' : '/no-membership'} replace />
+  return <Navigate to={isHq(state) ? '/admin/counsel/centers' : isCenter(state) ? '/center' : '/no-membership'} replace />
 }
 
 function SignedInOnly({ children }: { children: ReactNode }) {
@@ -52,7 +56,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/no-membership" element={<SignedInOnly><NoMembershipPage /></SignedInOnly>} />
-      <Route path="/admin/counsel" element={<RequireHq><AdminShell /></RequireHq>}>
+      <Route path="/admin/counsel" element={<Require allow={isHq}><AdminShell /></Require>}>
         <Route index element={<Navigate to="centers" replace />} />
         <Route path="centers" element={<CentersListPage />} />
         <Route path="centers/new" element={<RequireCap cap="center.manage"><CenterFormPage mode="create" /></RequireCap>} />
@@ -67,6 +71,10 @@ export default function App() {
         <Route path="forms/links" element={<FormLinksPage />} />
         <Route path="forms/:id" element={<FormEditPage />} />
         <Route path="help" element={<HelpAdminPage />} />
+      </Route>
+      <Route path="/center" element={<Require allow={isCenter}><CenterShell /></Require>}>
+        <Route index element={<TodoPage />} />
+        <Route path="sessions/:id" element={<SessionPage />} />
       </Route>
       <Route path="*" element={<Home />} />
     </Routes>

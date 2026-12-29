@@ -47,7 +47,9 @@ await cleanup()
 
 const tag = () => crypto.randomUUID().slice(0, 6)
 const id16 = () => '66' + Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => String(b % 10)).join('')
-const purchase = (application: Record<string, unknown> | null = { client_name: '가명' }) => ({
+// 센터에 배정하려면 신청서에 제3자 제공 동의와 전화번호가 있어야 한다
+const APP = { client_name: '가명', client_phone: '010-0000-6601', consent_third_party: true }
+const purchase = (application: Record<string, unknown> | null = APP) => ({
   p_purchase_type: 'test_main', p_naver_product_order_id: null, p_product_name: '', p_test_option: '', p_counsel_option: '', p_paid_at: null,
   p_purchase_memo: MARK, p_admin_memo: '', p_application: application,
 })
@@ -126,8 +128,8 @@ Deno.test({
       assertEquals((await update(manager, s, 'unable', null, '상담사 일정 없음')).error, null)
       s = await session(p)
       // 같은 센터로는 건너뛰고, 다른 센터로는 다시 배정된다
-      assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[0].id, p_note: '' })).data, { assigned: 0, skipped: 1 })
-      assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[1].id, p_note: '' })).data, { assigned: 1, skipped: 0 })
+      assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[0].id, p_note: '' })).data, { assigned: 0, skipped: 1, blocked: [] })
+      assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[1].id, p_note: '' })).data, { assigned: 1, skipped: 0, blocked: [] })
       s = await session(p)
       assertEquals([s.status, s.center_id, s.scheduled_at], ['requested', centers[1].id, null])
       // 미배정 회차도 사유를 적어 취소할 수 있다

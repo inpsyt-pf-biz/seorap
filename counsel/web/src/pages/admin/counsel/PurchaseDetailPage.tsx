@@ -7,7 +7,7 @@ import type { Center } from '@counsel-core/centers.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { computeProgress } from '@counsel-core/progress.ts'
-import { PURCHASE_TYPES, purchaseTypeLabel, type PurchaseType } from '@counsel-core/purchases.ts'
+import { PURCHASE_TYPES, purchaseTypeLabel, requestBlock, type PurchaseType } from '@counsel-core/purchases.ts'
 import ExamDeadline from '../../../components/ExamDeadline'
 import ExamsTab from '../../../components/ExamsTab'
 import HistoryList from '../../../components/HistoryList'
@@ -152,7 +152,8 @@ export default function PurchaseDetailPage() {
         </Tabs>
         {tab === 'sessions' && (
           <Stack spacing={3}>
-            <SessionsPanel sessions={detail.sessions} centers={centers} canManage={hasCap(state, 'session.manage')} canAssign={hasCap(state, 'session.assign')} onChanged={refresh} />
+            <SessionsPanel sessions={detail.sessions} centers={centers} canManage={hasCap(state, 'session.manage')} canAssign={hasCap(state, 'session.assign')} onChanged={refresh}
+              block={requestBlock(a as Parameters<typeof requestBlock>[0])} />
             <NotesPanel purchaseId={id} notes={detail.notes} names={detail.names} canWrite={hasCap(state, 'note.write')} onChanged={refresh} />
           </Stack>
         )}
