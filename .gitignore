@@ -12,3 +12,13 @@ supabase/.branches/
 supabase/functions/.env
 .secrets/
 web/coverage/
+
+# 실제 고객 정보가 든 파일(시트에서 내려받은 표, DB 백업)은 올리지 않는다. 가짜 견본만 예외
+*.csv
+*.xlsx
+*.xls
+*.dump
+*.sql
+!counsel/scripts/samples/*.csv
+!supabase/**/*.sql
+!counsel/supabase/**/*.sql
