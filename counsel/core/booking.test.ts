@@ -1,6 +1,6 @@
 import { assertEquals } from '@std/assert'
 import {
-  birthText, busyBlocks, canPick, changeUntil, dayText, firstWeek, gridHours, methodFromPreference, minutesText, mondayOf, overlaps, preferredMethodText, slotIso, slotOf, splitSchedule, testDue, weekOf, weekText,
+  birthText, bookingWarnings, busyBlocks, canPick, changeUntil, contactBy, dayText, firstWeek, fitText, freeTime, gridHours, isFree, methodFromPreference, minutesText, mondayOf, overlaps, preferredMethodText, slotIso, slotOf, splitSchedule, testDue, weekOf, weekText,
 } from './booking.ts'
 
 Deno.test('주: 월요일부터 일요일까지, 해가 바뀌어도 이어진다', () => {
@@ -38,11 +38,14 @@ Deno.test('상담 방식의 처음 값: 하나만 적혔을 때만 정한다', (
 })
 
 Deno.test('서랍이 넘긴 가능한 때 한 줄에서 상담 방식을 빼고 전화하기 편한 때를 떼어 낸다', () => {
-  assertEquals(splitSchedule('평일 저녁, 토요일 오전 / 1월 6일부터 / 상관없음 / 연락: 평일 저녁', '상관없음'), { available: '평일 저녁, 토요일 오전, 1월 6일부터', call: '평일 저녁' })
-  assertEquals(splitSchedule('평일 저녁 / 연락: 상관없음', null), { available: '평일 저녁', call: '언제든 괜찮아요' })
+  assertEquals(splitSchedule('평일 저녁, 토요일 오전 / 1월 6일부터 / 상관없음 / 연락: 평일 저녁', '상관없음', 1), { available: '평일 저녁, 토요일 오전, 1월 6일부터', call: '평일 저녁', wish: null })
+  assertEquals(splitSchedule('평일 저녁 / 연락: 상관없음', null, 1), { available: '평일 저녁', call: '언제든 괜찮아요', wish: null })
+  assertEquals(splitSchedule('평일 저녁 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁', '대면', 1), { available: '평일 저녁', call: '평일 저녁', wish: '1월 6일(수)' })
+  // 희망 상담일은 첫 상담으로 고른 날이다
+  assertEquals(splitSchedule('평일 저녁 / 희망일: 1월 6일(수)', null, 2), { available: '평일 저녁', call: null, wish: null })
   // 직접 적은 글은 그대로 둔다. 방식과 같은 말이어도 가능한 때로 적은 것이다
-  assertEquals(splitSchedule('상관없음', '상관없음'), { available: '상관없음', call: null })
-  assertEquals([splitSchedule(null, null), splitSchedule('', '대면')], [{ available: null, call: null }, { available: null, call: null }])
+  assertEquals(splitSchedule('상관없음', '상관없음', 1), { available: '상관없음', call: null, wish: null })
+  assertEquals([splitSchedule(null, null, 1), splitSchedule('', '대면', 1)], [{ available: null, call: null, wish: null }, { available: null, call: null, wish: null }])
   assertEquals(['상관없음', '화상', null].map(preferredMethodText), ['대면과 비대면 모두 괜찮아요', '화상', null])
 })
 
@@ -70,4 +73,67 @@ Deno.test('시간표 시각: 평소 오전 9시부터 오후 9시 줄까지, 밖
   assertEquals(ends(gridHours([{ minutes: 7 * 60 + 30 }, { minutes: 22 * 60 }])), [7, 22])
   // 오후 9시 30분 상담은 10시 30분에 끝난다. 자정은 넘기지 않는다
   assertEquals([ends(gridHours([{ minutes: 21 * 60 + 30 }])), ends(gridHours([{ minutes: 23 * 60 + 30 }]))], [[9, 22], [9, 23]])
+})
+
+Deno.test('처음 보여 주는 주: 희망한 날이 든 주. 지났거나 잡을 수 없는 날이면 내일이 든 주', () => {
+  const now = new Date('2026-12-29T10:00:00+09:00')
+  assertEquals(['2027-01-06', '2026-12-29', '2026-12-01', '2028-01-05', null].map((d) => firstWeek(now, d)), ['2027-01-04', '2026-12-28', '2026-12-28', '2026-12-28', '2026-12-28'])
+})
+
+const cells = (...c: [string, string, string][]) => ({ cells: c.map(([day, slot, hours]) => ({ day, slot, hours })), start_date: null, wish_date: null })
+
+Deno.test('가능한 때: 고른 칸을 요일과 시각으로 바꿔 시간표에 칠한다', () => {
+  const f = freeTime(cells(['평일', '저녁', '18~21시'], ['토요일', '오전', '9~12시']))!
+  const free = (day: string, h: number) => isFree(f, day, h * 60)
+  // 수요일 저녁 6시부터 8시 30분 칸까지, 토요일은 오전만, 일요일은 없다
+  assertEquals([17.5, 18, 20.5, 21].map((h) => free('2027-01-06', h)), [false, true, true, false])
+  assertEquals([free('2027-01-09', 9), free('2027-01-09', 11.5), free('2027-01-09', 12), free('2027-01-10', 10)], [true, true, false, false])
+  // 언제부터 된다고 한 날 앞은 칠하지 않는다
+  const later = freeTime({ ...cells(['평일', '저녁', '18~21시']), start_date: '2027-01-06' })!
+  assertEquals([isFree(later, '2027-01-05', 18 * 60), isFree(later, '2027-01-06', 18 * 60)], [false, true])
+})
+
+Deno.test('가능한 때: 어드민에서 고친 요일과 시간도 읽고, 읽을 수 없으면 하나도 칠하지 않는다', () => {
+  const span = (day: string, slot: string, hours: string) => freeTime(cells([day, slot, hours]))?.spans.map((s) => [s.weekday, s.from / 60, s.to / 60])
+  assertEquals(span('주말', '낮', '10시~오후 5시'), [[0, 10, 17], [6, 10, 17]])
+  assertEquals(span('월·수요일', '저녁', '6~9시'), [[1, 18, 21], [3, 18, 21]])
+  assertEquals([span('금', '오후', '12~6시'), span('금', '오전', '오전 9시~12시'), span('금', '밤', '9:30~12시')], [[[5, 12, 18]], [[5, 9, 12]], [[5, 21.5, 24]]])
+  assertEquals([span('격주 토요일', '오전', '9~12시'), span('토요일', '저녁', '7시 이후'), span('토요일', '저녁', '')], [undefined, undefined, undefined])
+  // 오전인지 오후인지 알 수 없는 시간은 짐작하지 않는다. 12시를 넘는 끝 시각이 있으면 24시간으로 적은 것이다
+  assertEquals([['낮', '1~5시'], ['점심', '12~2시'], ['야간', '7~10시'], ['심야', '10~12시']].map(([s, h]) => span('금', s, h)), [undefined, undefined, undefined, undefined])
+  assertEquals([span('금', '종일', '9~18시'), span('금', '점심', '12~14시'), span('금', '아침', '7~9시'), span('금', '낮', '오후 1~5시')], [[[5, 9, 18]], [[5, 12, 14]], [[5, 7, 9]], [[5, 13, 17]]])
+  assertEquals(freeTime(cells(['평일', '저녁', '18~21시'], ['공휴일', '저녁', '18~21시'])), null)
+  assertEquals([freeTime(null), freeTime(cells())], [null, null])
+})
+
+Deno.test('고른 시간이 고객의 답과 맞는지 말한다. 글로만 받은 신청서면 말하지 않는다', () => {
+  const f = freeTime(cells(['평일', '저녁', '18~21시']))
+  const say = (day: string, h: number) => fitText(f, '2027-01-06', day, h * 60)
+  assertEquals([say('2027-01-06', 19), say('2027-01-07', 19), say('2027-01-06', 15), say('2027-01-07', 15)], [
+    '고객이 희망한 날이고, 가능하다고 한 시간이에요', '고객이 가능하다고 한 시간이에요', '고객이 희망한 날이지만, 가능하다고 한 시간은 아니에요', '고객이 가능하다고 한 시간이 아니에요',
+  ])
+  assertEquals(fitText(null, '2027-01-06', '2027-01-06', 900), null)
+})
+
+Deno.test('확정하기 전에 다시 묻는 것: 겹치는 상담, 모자란 검사 기간, 가능하다고 하지 않은 시간', () => {
+  const free = freeTime(cells(['평일', '저녁', '18~21시']))
+  const booked = [{ id: '가', name: '강예은', scheduledAt: '2027-01-06T15:00:00+09:00' }]
+  const ask = (time: string, over = {}) => bookingWarnings({ at: `${time}:00+09:00`, free, booked, testsPending: true, ...over }, new Date('2026-12-29T10:00:00+09:00'))
+  assertEquals(ask('2027-01-06T19:00'), [])
+  assertEquals(ask('2027-01-07T15:00'), ['고객이 가능하다고 한 때와 달라요. 통화에서 정한 시간이 맞나요?'])
+  assertEquals(ask('2027-01-06T15:00'), ['이 시간에 강예은 님 상담이 이미 있어요.', '고객이 가능하다고 한 때와도 달라요. 통화에서 정한 시간이 맞나요?'])
+  // 한 시간 상담이라 30분 앞뒤도 겹친다. 끝나는 시각부터는 겹치지 않는다
+  assertEquals(['14:30', '15:30', '14:00', '16:00'].map((h) => ask(`2027-01-06T${h}`, { free: null })), [
+    ['오후 3시에 잡힌 강예은 님 상담과 시간이 겹쳐요.'], ['오후 3시에 잡힌 강예은 님 상담과 시간이 겹쳐요.'], [], [],
+  ])
+  // 상담 3일 전이 오늘이면 아직 할 수 있다
+  assertEquals([ask('2027-01-01T19:00'), ask('2026-12-31T19:00')], [[], ['상담까지 3일이 남지 않아 검사를 마칠 시간이 모자라요.']])
+  assertEquals(ask('2026-12-31T19:00', { testsPending: false }), [])
+})
+
+Deno.test('연락 기한: 첫 상담에만 있고, 지났으면 지났다고 알린다', () => {
+  const s = { seq: 1, submitted_at: '2026-12-21T10:00:00+09:00' }
+  assertEquals(contactBy(s, new Date('2026-12-31T23:00:00+09:00')), { date: '12월 31일(목)', late: false })
+  assertEquals(contactBy(s, new Date('2027-01-01T00:10:00+09:00')), { date: '12월 31일(목)', late: true })
+  assertEquals(contactBy({ ...s, seq: 2 }, new Date('2026-12-22T10:00:00+09:00')), null)
 })

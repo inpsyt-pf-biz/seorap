@@ -1,6 +1,8 @@
 // 센터가 고객과 통화하며 상담 일시를 정할 때 쓰는 규칙. 날짜는 한국 날짜 'YYYY-MM-DD' 글자, 시각은 0시부터 센 분으로 다룬다.
 import { bookingWhen, testDueDay } from '../../supabase/functions/_shared/core/counselBooking.ts'
+import type { LedgerAvailability } from '../../supabase/functions/_shared/core/counselForm.ts'
 import { formatKstDate, formatKstDateTime } from '../../supabase/functions/_shared/core/time.ts'
+import { contactDue } from '../../supabase/functions/_shared/core/workdays.ts'
 import { t } from './copy.ko.ts'
 import { addDays } from './dateRange.ts'
 import { EXAM_DUE_DAYS } from './purchases.ts'
@@ -16,6 +18,7 @@ export const GRID_HOURS = Array.from({ length: 13 }, (_, i) => i + 9)
 export const MAX_DAYS_AHEAD = 365
 
 const CALL = '연락: '
+const WISH = '희망일: '
 const WD = ['일', '월', '화', '수', '목', '금', '토']
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay()
 
@@ -24,8 +27,11 @@ export const kstToday = (now: Date) => formatKstDate(now.toISOString())
 // 그 날이 든 주의 월요일
 export const mondayOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7))
 export const weekOf = (monday: string) => Array.from({ length: 7 }, (_, i) => addDays(monday, i))
-// 처음 보여 주는 주: 내일이 든 주
-export const firstWeek = (now: Date) => mondayOf(addDays(kstToday(now), 1))
+// 처음 보여 주는 주: 고객이 희망한 날이 든 주. 희망한 날이 없거나 지났으면 내일이 든 주
+export function firstWeek(now: Date, wish: string | null = null): string {
+  const tomorrow = addDays(kstToday(now), 1)
+  return mondayOf(wish && wish > tomorrow && wish <= addDays(tomorrow, MAX_DAYS_AHEAD - 2) ? wish : tomorrow)
+}
 
 const p2 = (n: number) => String(n).padStart(2, '0')
 export const slotIso = (day: string, minutes: number) => `${day}T${p2(Math.floor(minutes / 60))}:${p2(minutes % 60)}:00+09:00`
@@ -73,14 +79,92 @@ export function methodFromPreference(text: string | null): SessionMethod | '' {
 export const preferredMethodText = (text: string | null): string | null => (/^상관\s?없음$/.test(text?.trim() ?? '') ? t('booking.anyMethod') : text)
 
 // 서랍 신청서는 가능한 때를 '평일 저녁 / 1월 6일부터 / 상관없음 / 연락: 평일 저녁' 한 줄로 넘긴다(core/counselForm.ts 의 summarizeAvailability).
-// 상담 방식은 따로 보이므로 빼고, 전화하기 편한 때는 떼어 낸다
-export function splitSchedule(text: string | null, method: string | null): { available: string | null; call: string | null } {
+// 상담 방식은 따로 보이므로 빼고, 전화하기 편한 때와 희망 상담일은 떼어 낸다
+// 희망 상담일은 신청할 때 첫 상담으로 고른 날이라, 다음 회차(seq 2부터)에는 보이지 않는다
+export function splitSchedule(text: string | null, method: string | null, seq: number): { available: string | null; call: string | null; wish: string | null } {
   const [first = '', ...rest] = (text ?? '').split(' / ')
-  const call = rest.find((x) => x.startsWith(CALL))?.slice(CALL.length) ?? null
+  const take = (mark: string) => rest.find((x) => x.startsWith(mark))?.slice(mark.length) ?? null
+  const call = take(CALL)
   return {
-    available: [first, ...rest.filter((x) => !x.startsWith(CALL) && x !== method)].filter(Boolean).join(', ') || null,
+    available: [first, ...rest.filter((x) => !x.startsWith(CALL) && !x.startsWith(WISH) && x !== method)].filter(Boolean).join(', ') || null,
     call: call === '상관없음' ? t('booking.anyTime') : call,
+    wish: seq === 1 ? take(WISH) : null,
   }
+}
+
+// 고객이 가능하다고 한 때를 시간표에 칠할 수 있게 요일(0 일요일)과 분으로 바꾼 것. since 가 있으면 그날부터 가능하다
+export type FreeTime = { since: string | null; spans: { weekday: number; from: number; to: number }[] }
+
+// '평일', '주말', '토요일', '월·수·금' → 요일 번호. 알 수 없는 말이면 null
+function weekdaysOf(label: string): number[] | null {
+  const s = label.replace(/요일|[\s·,/]/g, '')
+  if (s === '평일') return [1, 2, 3, 4, 5]
+  if (s === '주말') return [0, 6]
+  if (s === '매일') return [0, 1, 2, 3, 4, 5, 6]
+  return /^[일월화수목금토]+$/.test(s) ? [...s].map((x) => WD.indexOf(x)) : null
+}
+
+// '18~21시', '오후 6시~9시', '9:30~12:00' → 분. 오전·오후가 없으면 이름('저녁 6~9시')이나 12시를 넘는 끝 시각('9~18시')으로 안다.
+// '낮 1~5시', '심야 10~12시'처럼 그래도 알 수 없으면 null
+const TIME = /^(오전|오후)?(\d{1,2})(?::(\d{2})|시(?:(\d{1,2})분|(반))?)?$/
+function hoursOf(slot: string, hours: string): { from: number; to: number } | null {
+  const [a, b, ...more] = hours.replace(/\s/g, '').split(/[~∼～-]/).map((x) => TIME.exec(x))
+  if (!a || !b || more.length) return null
+  const minute = (m: RegExpExecArray) => Number(m[2]) * 60 + (m[5] ? 30 : Number(m[3] ?? m[4] ?? 0))
+  const HALF = 12 * 60
+  const read = (m: RegExpExecArray, half: string | undefined) => (half && minute(m) < 13 * 60 ? (minute(m) % HALF) + (half === '오후' ? HALF : 0) : minute(m))
+  const half = a[1] ?? (/오후|저녁|밤/.test(slot) ? '오후' : /오전|아침|새벽/.test(slot) ? '오전' : undefined)
+  if (!half && !b[1] && minute(b) <= HALF) return null
+  const from = read(a, half)
+  // 끝나는 시각은 시작보다 뒤에 온다: '오전 9~12시'의 12시는 낮 12시, '저녁 6~12시'의 12시는 자정
+  let to = read(b, b[1] ?? half)
+  while (to <= from && to < 24 * 60) to += HALF
+  return from < to && to <= 24 * 60 ? { from, to } : null
+}
+
+// 신청서의 요일과 시간대는 어드민에서 고칠 수 있는 글이다. 하나라도 읽을 수 없으면 일부만 칠하지 않고 null (화면은 글만 보인다)
+export function freeTime(a: LedgerAvailability | null): FreeTime | null {
+  const spans: FreeTime['spans'] = []
+  for (const c of a?.cells ?? []) {
+    const days = weekdaysOf(c.day)
+    const hours = hoursOf(c.slot, c.hours)
+    if (!days || !hours) return null
+    spans.push(...days.map((weekday) => ({ weekday, ...hours })))
+  }
+  return spans.length ? { since: a?.start_date ?? null, spans } : null
+}
+
+export const isFree = (f: FreeTime, day: string, minutes: number): boolean =>
+  (!f.since || day >= f.since) && f.spans.some((x) => x.weekday === weekday(day) && x.from <= minutes && minutes + SLOT_MINUTES <= x.to)
+
+// 고른 시간이 고객의 답과 맞는지 한 줄로. 가능한 때를 모르면 null
+export function fitText(f: FreeTime | null, wish: string | null, day: string, minutes: number): string | null {
+  if (!f) return null
+  const free = isFree(f, day, minutes)
+  return t(day === wish ? (free ? 'booking.fitWish' : 'booking.fitWishOnly') : free ? 'booking.fitFree' : 'booking.fitOff')
+}
+
+export type Booked = { id: string; name: string; scheduledAt: string }
+
+// 확정하기 전에 한 번 더 물어볼 것: 겹치는 상담, 모자란 검사 기간, 고객의 답과 다른 시간. 알리기만 하고 막지 않는다
+export function bookingWarnings(x: { at: string; free: FreeTime | null; booked: Booked[]; testsPending: boolean }, now: Date): string[] {
+  const { day, minutes } = slotOf(x.at)
+  const clash = x.booked.filter((b) => Math.abs(Date.parse(b.scheduledAt) - Date.parse(x.at)) < SESSION_MINUTES * 60_000)
+    .map((b) => {
+      const s = slotOf(b.scheduledAt)
+      return s.minutes === minutes ? t('booking.warnBusy', { name: b.name }) : t('booking.warnNear', { time: minutesText(s.minutes), name: b.name })
+    })
+  return [
+    ...clash,
+    ...(x.testsPending && !testDue(x.at, now) ? [t('booking.warnTests', { n: EXAM_DUE_DAYS })] : []),
+    ...(x.free && !isFree(x.free, day, minutes) ? [t(clash.length ? 'booking.warnOffToo' : 'booking.warnOff')] : []),
+  ]
+}
+
+// 고객에게 연락하기로 한 마지막 날. 첫 상담에만 있다(다음 회차는 신청하고 한참 뒤에 요청할 수 있다)
+export function contactBy(s: { seq: number; submitted_at: string }, now: Date): { date: string; late: boolean } | null {
+  const due = s.seq === 1 ? contactDue(s.submitted_at) : null
+  return due ? { date: dayText(due), late: due < kstToday(now) } : null
 }
 
 // 고객에게 말할 검사 마감일(상담 3일 전). 이미 지났으면 null
@@ -97,7 +181,7 @@ export function changeUntil(iso: string, now: Date): string | null {
 // 시간표에 그릴 이미 잡힌 상담. 같은 시간에 둘 이상이면 칸을 나눠 나란히 놓는다(lane 번째, 모두 lanes 칸)
 export type BusyBlock = { id: string; name: string; day: string; minutes: number; lane: number; lanes: number }
 
-export function busyBlocks(list: { id: string; name: string; scheduledAt: string }[], days: string[]): BusyBlock[] {
+export function busyBlocks(list: Booked[], days: string[]): BusyBlock[] {
   const blocks = list.map((x) => ({ id: x.id, name: x.name, ...slotOf(x.scheduledAt), lane: 0, lanes: 1 }))
     .filter((b) => days.includes(b.day))
     .sort((a, b) => (a.day === b.day ? a.minutes - b.minutes : a.day < b.day ? -1 : 1))

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { CounselError } from '@counsel-core/errors.ts'
 import App from '../../App'
-import { confirmCenterSession, getCenterHome, getCenterSession, type CenterDetail, type CenterHome } from '../../lib/api'
+import { confirmCenterSession, getCenterHome, getCenterSession, type CenterDetail, type CenterHome, type CenterRequestDetail } from '../../lib/api'
 import { SessionContext, type MyContext, type SessionState } from '../../shell/session'
 
 vi.mock('../../lib/api', async () => ({
@@ -22,7 +22,12 @@ const booked = { id: 'b1', seq: 1, seq_count: 1, status: 'confirmed' as const, c
 const home = (over: Partial<CenterHome> = {}): CenterHome => ({
   center: { name: '마음숲 상담센터', phone: '02-0000-0001', address: '서울 가상구 1', operating_hours: '평일 10:00~19:00' }, hq_phone: '02-0000-0100', sessions: [request, booked], ...over,
 })
-const detail: CenterDetail = { ...request, version: 2, client_birth: '1994-03-11', tests_pending: true, tests_locked: true, events: [] }
+const detail: CenterRequestDetail = { ...request, version: 2, client_birth: '1994-03-11', tests_pending: true, tests_locked: true, events: [], availability: null }
+// 서랍 신청서에서 평일 저녁과 토요일 오전, 희망일 1월 6일(수)을 고른 고객
+const wished: CenterRequestDetail = {
+  ...detail, preferred_schedule: '평일 저녁, 토요일 오전 / 희망일: 1월 6일(수) / 대면 / 연락: 평일 저녁',
+  availability: { cells: [{ day: '평일', slot: '저녁', hours: '18~21시' }, { day: '토요일', slot: '오전', hours: '9~12시' }], start_date: null, wish_date: '2027-01-06' },
+}
 const confirmed: CenterDetail = {
   ...request, status: 'confirmed', version: 3, client_birth: null, tests_pending: true, tests_locked: false, scheduled_at: '2027-01-06T19:00:00+09:00', method: 'offline', reason: '진로가 고민이에요', expectation: null, counsel_field: null, together: '연애 2년', tests: [],
   events: [{ id: 2, at: '2026-12-29T01:00:00Z', kind: 'status_changed', to_status: 'confirmed', to_scheduled_at: '2027-01-06T19:00:00+09:00', by_center: true }],
@@ -106,6 +111,16 @@ describe('할 일', () => {
     expect(screen.getByText('1월 6일(수) 오후 3시')).toBeTruthy()
     expect(screen.getByText('박지호, 대면 · 검사 2개 중 1개 남았어요')).toBeTruthy()
     expect(screen.queryByText(/지난고객/)).toBeNull()
+  })
+  it('언제까지 연락해야 하는지와 희망일을 보이고, 기한이 지났으면 지났다고 알린다. 다음 회차는 신청한 날을 보인다', async () => {
+    const late = { ...request, id: 'r2', client_name: '늦은고객', submitted_at: '2026-12-10T10:00:00+09:00' }
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [{ ...request, preferred_schedule: wished.preferred_schedule }, late, { ...late, id: 'r3', client_name: '두번째', seq: 2, seq_count: 2 }] }))
+    open('/center')
+    const card = (name: string) => within(screen.getByRole('heading', { name }).closest('li')!)
+    await screen.findByText('늦은고객')
+    for (const text of ['1월 7일(목)까지 연락', '1월 6일(수)', '평일 저녁, 토요일 오전']) expect(card('김서연').getByText(text)).toBeTruthy()
+    expect(card('늦은고객').getByText('연락 기한이 지났어요')).toBeTruthy()
+    expect(card('두번째').getByText('12월 10일(목) 신청')).toBeTruthy()
   })
   it('요청이 없으면 빈 화면 문구를 보인다', async () => {
     vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [], hq_phone: null }))
@@ -196,6 +211,50 @@ describe('시간 정하기', () => {
     fireEvent.click(button('비대면'))
     fireEvent.click(button('확정하기'))
     expect(within(await screen.findByRole('dialog')).queryByText(/센터 주소/)).toBeNull()
+  })
+  it('희망한 날이 든 주부터 열리고, 고객이 가능한 때가 칠해져 있다. 그 시간을 고르면 다시 묻지 않는다', async () => {
+    vi.mocked(getCenterSession).mockResolvedValue(wished)
+    open('/center/sessions/r1')
+    expect(await screen.findByText('1월 4일~10일')).toBeTruthy()
+    for (const text of ['1월 7일(목)까지 연락해 주세요', '희망일', '고객이 가능한 때', '평일 저녁, 토요일 오전']) expect(screen.getByText(text)).toBeTruthy()
+    // 평일 닷새 저녁 여섯 칸씩, 토요일 오전 여섯 칸
+    expect(screen.getAllByRole('button', { name: /고객이 가능한 때$/ })).toHaveLength(36)
+    fireEvent.click(cell('1월 6일(수) 오후 7시, 고객이 가능한 때'))
+    expect(screen.getByText('고객이 희망한 날이고, 가능하다고 한 시간이에요')).toBeTruthy()
+    fireEvent.click(button('확정하기'))
+    expect(within(await screen.findByRole('dialog')).queryByText(/맞나요/)).toBeNull()
+  })
+  it('다음 회차 요청에는 첫 상담으로 고른 희망일을 보이지 않고, 가능한 때만 칠한다', async () => {
+    vi.mocked(getCenterSession).mockResolvedValue({ ...wished, seq: 2, seq_count: 2 })
+    open('/center/sessions/r1')
+    expect(await screen.findByText('12월 28일~1월 3일')).toBeTruthy()
+    fireEvent.click(button('다음 주'))
+    expect(screen.queryByText(/희망/)).toBeNull()
+    fireEvent.click(cell('1월 6일(수) 오후 7시, 고객이 가능한 때'))
+    expect(screen.getByText('고객이 가능하다고 한 시간이에요')).toBeTruthy()
+  })
+  it('칠해지지 않은 시간이나 이미 잡힌 상담과 겹치는 시간이면 확정하기 전에 다시 묻고, 그래도 확정할 수 있다', async () => {
+    vi.mocked(getCenterSession).mockResolvedValue(wished)
+    open('/center/sessions/r1')
+    await screen.findByText('1월 4일~10일')
+    fireEvent.click(cell('1월 6일(수) 오후 3시, 박지호 님 상담이 있어요'))
+    expect(screen.getByText('고객이 희망한 날이지만, 가능하다고 한 시간은 아니에요')).toBeTruthy()
+    // 다른 주를 보고 있어도 고른 날의 상담과 견준다
+    fireEvent.click(button('다음 주'))
+    fireEvent.click(button('확정하기'))
+    const dialog = within(await screen.findByRole('dialog'))
+    for (const text of ['이 시간에 박지호 님 상담이 이미 있어요.', '고객이 가능하다고 한 때와도 달라요. 통화에서 정한 시간이 맞나요?']) expect(dialog.getByText(text)).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: '확정하고 공유하기' }))
+    await waitFor(() => expect(confirmCenterSession).toHaveBeenCalledWith('r1', 2, '2027-01-06T15:00:00+09:00', 'offline'))
+  })
+  it('가능한 때를 글로만 받은 신청서는 칠하지 않고 글을 보이며, 고객의 답과 견주지 않는다', async () => {
+    open('/center/sessions/r1')
+    await pickSeven()
+    expect(screen.getByText('평일 저녁')).toBeTruthy()
+    expect(screen.queryByText('고객이 가능한 때')).toBeNull()
+    expect(screen.getByText('고객과 정한 시간이 맞으면 확정해 주세요')).toBeTruthy()
+    fireEvent.click(button('확정하기'))
+    expect(within(await screen.findByRole('dialog')).queryByText(/맞나요/)).toBeNull()
   })
   it('지난 시각은 고를 수 없고, 이미 잡힌 상담은 누구 상담인지 읽어 준다. 겹쳐도 고를 수 있다', async () => {
     open('/center/sessions/r1')

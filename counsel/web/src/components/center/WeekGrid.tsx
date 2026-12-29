@@ -4,8 +4,8 @@ import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import {
-  MAX_DAYS_AHEAD, SESSION_MINUTES, SLOT_MINUTES, canPick, dayText, gridHours, hourText, kstToday, minutesText, mondayOf, overlaps, weekOf, weekText, weekdayText,
-  type BusyBlock,
+  MAX_DAYS_AHEAD, SESSION_MINUTES, SLOT_MINUTES, canPick, dayText, gridHours, hourText, isFree, kstToday, minutesText, mondayOf, overlaps, weekOf, weekText, weekdayText,
+  type BusyBlock, type FreeTime,
 } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { addDays } from '@counsel-core/dateRange.ts'
@@ -19,6 +19,9 @@ type Props = {
   pick: Pick | null
   onPick: (p: Pick) => void
   busy: BusyBlock[]
+  // 고객이 가능하다고 한 때와 희망한 날. 글로만 받은 신청서는 null
+  free: FreeTime | null
+  wish: string | null
   hours: string | null
 }
 
@@ -31,11 +34,11 @@ const line = `1px solid ${tokens.surface[200]}`
 
 // 한 주 시간표. 한 시간 줄을 위(정각)와 아래(30분) 두 칸으로 나눠 누른다. 이미 잡힌 상담 위에도 고를 수 있다(겹치는지는 센터가 판단한다).
 // 방향키로 칸을 옮기고, 주의 끝에서 더 가면 다음 주로 넘어간다.
-export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Props) {
+export default function WeekGrid({ week, onWeek, pick, onPick, busy, free, wish, hours }: Props) {
   const now = new Date()
   const today = kstToday(now)
   const days = weekOf(week)
-  const rows = gridHours(busy)
+  const rows = gridHours([...busy, ...(free?.spans ?? []).flatMap((s) => [{ minutes: s.from }, { minutes: Math.max(s.from, s.to - SESSION_MINUTES) }])])
   const top = rows[0] * 60
   const slots = rows.flatMap((h) => [h * 60, h * 60 + SLOT_MINUTES])
   const lastWeek = mondayOf(addDays(today, MAX_DAYS_AHEAD - 1))
@@ -99,9 +102,9 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
           <Stack direction="row" sx={{ bgcolor: tokens.surface[50], borderBottom: line, borderRadius: `${tokens.radius.card} ${tokens.radius.card} 0 0`, position: { md: 'sticky' }, top: STICKY_TOP, zIndex: 1 }}>
             <Box sx={{ width: LABEL, flexShrink: 0 }} />
             {days.map((day) => (
-              <Box key={day} sx={{ flex: 1, height: DAY_ROW, borderLeft: line, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: day < today ? 'text.disabled' : undefined }}>
+              <Box key={day} sx={{ flex: 1, height: DAY_ROW, borderLeft: line, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: day < today ? 'text.disabled' : undefined, bgcolor: day === wish ? tokens.teal[100] : undefined }}>
                 <Box sx={{ fontSize: 14, fontWeight: 700 }}>{Number(day.slice(8))}일 {weekdayText(day)}</Box>
-                {day === today && <Box sx={{ fontSize: 12, fontWeight: 600, color: tokens.teal[700] }}>{t('booking.today')}</Box>}
+                {(day === wish || day === today) && <Box sx={{ fontSize: 12, fontWeight: 600, color: tokens.teal[700] }}>{t(day === wish ? 'booking.wishDay' : 'booking.today')}</Box>}
               </Box>
             ))}
           </Stack>
@@ -110,7 +113,10 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
             '& button': { display: 'block', width: '100%', height: HOUR / 2, p: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit', scrollMarginTop: STICKY_TOP + DAY_ROW + 4 },
             '& button[data-half="0"]': { borderTop: line },
             '& button[data-half="1"]': { borderTop: `1px dotted ${tokens.surface[300]}` },
+            '& button[data-free]': { bgcolor: tokens.teal[100] },
+            '& button[data-free][data-half="1"]': { borderTopColor: tokens.brand[300] },
             '& button:hover:not(:disabled)': { bgcolor: tokens.teal[100] },
+            '& button[data-free]:hover': { bgcolor: tokens.brand[300] },
             '& button:disabled': { bgcolor: tokens.surface[50], cursor: 'default' },
             '& button:focus-visible': { outline: `2px solid ${tokens.focus.light}`, outlineOffset: -2 },
           }}>
@@ -127,11 +133,14 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
                 {slots.map((minutes) => {
                   const taken = overlaps(busy, day, minutes)
                   const on = pick?.day === day && pick.minutes === minutes
-                  const label = { day: dayText(day), time: minutesText(minutes) }
+                  const open = canPick(day, minutes, now)
+                  const can = open && !!free && isFree(free, day, minutes)
+                  const at = { day: dayText(day), time: minutesText(minutes) }
+                  const cell = taken ? t('booking.cellBusy', { ...at, name: taken.name }) : t('booking.cell', at)
                   return (
-                    <button key={minutes} type="button" data-cell={`${day}|${minutes}`} data-half={minutes % 60 ? 1 : 0} disabled={!canPick(day, minutes, now)}
+                    <button key={minutes} type="button" data-cell={`${day}|${minutes}`} data-half={minutes % 60 ? 1 : 0} data-free={can || undefined} disabled={!open}
                       tabIndex={entry?.day === day && entry.minutes === minutes ? 0 : -1} aria-pressed={on}
-                      aria-label={taken ? t('booking.cellBusy', { ...label, name: taken.name }) : t('booking.cell', label)}
+                      aria-label={can ? t('booking.cellFree', { cell }) : cell}
                       onClick={() => onPick({ day, minutes })} />
                   )
                 })}
@@ -157,7 +166,7 @@ export default function WeekGrid({ week, onWeek, pick, onPick, busy, hours }: Pr
         </Box>
       </Box>
       <Stack direction="row" sx={{ gap: 2, mt: 1, alignItems: 'center' }}>
-        {([['booking.legendPick', tokens.teal[700]], ['booking.legendBusy', tokens.tone.neutral.bg]] as const).map(([k, color]) => (
+        {([...(free ? [['booking.legendFree', tokens.teal[100]] as const] : []), ['booking.legendPick', tokens.teal[700]], ['booking.legendBusy', tokens.tone.neutral.bg]] as const).map(([k, color]) => (
           <Stack key={k} direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
             <Box sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: color }} />
             <Sub sx={{ fontSize: 13 }}>{t(k)}</Sub>

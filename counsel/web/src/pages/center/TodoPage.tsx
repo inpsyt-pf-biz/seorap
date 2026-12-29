@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Box, Button, ButtonBase, Paper, Stack, Typography } from '@mui/material'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import { bookingWhen, dayText, isoDayText, kstToday, preferredMethodText, splitSchedule } from '@counsel-core/booking.ts'
+import { bookingWhen, contactBy, dayText, isoDayText, kstToday, preferredMethodText, splitSchedule } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
 import { methodLabel } from '@counsel-core/sessions.ts'
 import { formatKstDate } from '@seorap-core/time.ts'
@@ -13,7 +13,8 @@ import { tokens } from '../../theme/admin'
 import { useCenterHome } from './centerHome'
 
 function RequestCard({ s }: { s: CenterRequested }) {
-  const { available, call } = splitSchedule(s.preferred_schedule, s.preferred_method)
+  const { available, call, wish } = splitSchedule(s.preferred_schedule, s.preferred_method, s.seq)
+  const due = contactBy(s, new Date())
   return (
     <Box component="li" sx={{
       border: `1px solid ${tokens.surface[300]}`, borderRadius: tokens.radius.card, p: { xs: 2, md: 2.25 }, bgcolor: tokens.surface[0],
@@ -23,10 +24,13 @@ function RequestCard({ s }: { s: CenterRequested }) {
         <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center', flexWrap: 'wrap', mb: 0.75 }}>
           <Typography component="h3" sx={{ fontWeight: 700, fontSize: 18 }}>{s.client_name ?? t('center.empty')}</Typography>
           {s.seq_count > 1 && <Tag>{t('centerApp.seq', { n: s.seq })}</Tag>}
-          <Tag>{t('todo.submitted', { date: isoDayText(s.submitted_at) })}</Tag>
+          {due?.late
+            ? <Tag tone={tokens.tone.caution}>{t('todo.late')}</Tag>
+            : <Tag>{due ? t('todo.due', { date: due.date }) : t('todo.submitted', { date: isoDayText(s.submitted_at) })}</Tag>}
         </Stack>
         <Row label={t('todo.callTime')}>{call}</Row>
         <Row label={t('centerApp.guardianPlain')}>{guardianText(s) && <Guardian contact={s} />}</Row>
+        <Row label={t('todo.wish')}>{wish}</Row>
         <Row label={t('todo.available')}>{available}</Row>
         <Row label={t('todo.counsel')}>{[s.product_name, preferredMethodText(s.preferred_method)].filter(Boolean).join(', ')}</Row>
         {s.note && (

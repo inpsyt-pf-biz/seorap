@@ -43,7 +43,7 @@ export default function VisitView({ session: s }: { session: CenterBookedDetail 
         <Box sx={{ width: { md: 270 }, flexShrink: 0 }}>
           <H2>{t('visit.client')}</H2>
           <Field label={t('visit.phone')}>{s.client_phone}</Field>
-          <Field label={t('booking.callTime')}>{splitSchedule(s.preferred_schedule, s.preferred_method).call}</Field>
+          <Field label={t('booking.callTime')}>{splitSchedule(s.preferred_schedule, s.preferred_method, s.seq).call}</Field>
           <Field label={t('centerApp.guardianPlain')}>{guardianText(s) && <Guardian contact={s} />}</Field>
           <Field label={t('booking.birth')}>{birthText(s.client_birth)}</Field>
           <Field label={t('todo.counsel')}>{s.product_name}</Field>
