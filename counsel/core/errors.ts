@@ -29,3 +29,6 @@ export function toCounselError(e: unknown): CounselError {
 export function errorText(e: CounselError): string {
   return t(`error.${e.code}` as CopyKey)
 }
+
+// 그사이 다른 사람이 건을 바꿔 저장할 수 없다. 새로 불러와야 한다
+export const isStale = (e: CounselError | null): boolean => !!e && ['VERSION_CONFLICT', 'INVALID_TRANSITION', 'NOT_FOUND'].includes(e.code)

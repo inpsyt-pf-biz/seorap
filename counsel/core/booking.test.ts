@@ -1,6 +1,6 @@
 import { assertEquals } from '@std/assert'
 import {
-  birthText, bookingWarnings, busyBlocks, canPick, changeUntil, contactBy, dayText, durationText, firstWeek, fitText, freeTime, freeUntil, gridHours, isFree, maxDuration, methodFromPreference, minutesText, mondayOf, overlaps, preferredMethodText, sessionWhen, slotIso, slotOf, splitSchedule, testDue, weekOf, weekText,
+  birthText, bookingWarnings, busyBlocks, canPick, changeUntil, contactBy, dayText, durationText, firstWeek, fitText, freeTime, freeUntil, gridHours, isFree, maxDuration, methodFromPreference, minutesText, mondayOf, overlaps, preferredMethodText, sessionWhen, slotIso, slotOf, splitSchedule, testDue, weekOf, weekText, callWhen, sessionSpan, tidyWhen,
 } from './booking.ts'
 
 Deno.test('주: 월요일부터 일요일까지, 해가 바뀌어도 이어진다', () => {
@@ -166,4 +166,12 @@ Deno.test('연락 기한: 처음 연락하는 건에만 있고, 지났으면 지
   assertEquals(contactBy(s, new Date('2026-12-31T23:00:00+09:00')), { date: '12월 31일(목)', late: false })
   assertEquals(contactBy(s, new Date('2027-01-01T00:10:00+09:00')), { date: '12월 31일(목)', late: true })
   assertEquals(contactBy({ ...s, first_contact: false }, new Date('2026-12-22T10:00:00+09:00')), null)
+})
+
+Deno.test('전화한 때는 오늘이면 오늘이라고 적고, 좁은 화면에서는 날짜와 시각, 길이 사이에서만 줄이 바뀐다', () => {
+  const now = new Date('2026-12-29T10:00:00+09:00')
+  assertEquals([callWhen('2026-12-29T03:20:00Z', now), callWhen('2026-12-28T09:20:00Z', now)], ['오늘 오후 12시 20분', '12월 28일(월) 오후 6시 20분'])
+  assertEquals(sessionSpan('2027-01-06T19:30:00+09:00', 90, now), '1월 6일(수) 오후 7시 30분~9시')
+  assertEquals(sessionSpan('2027-01-06T19:30:00+09:00', null, now), '1월 6일(수) 오후 7시 30분')
+  assertEquals(tidyWhen('1월 6일(수) 오후 7시 30분~9시 (1시간 30분), 대면').split(' '), ['1월\u00a06일(수)', '오후\u00a07시\u00a030분~9시', '(1시간\u00a030분),', '대면'])
 })

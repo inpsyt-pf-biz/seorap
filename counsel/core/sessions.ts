@@ -1,4 +1,4 @@
-// 상담 진행 바꾸기 규칙. DB 함수 counsel_private._change_session(20261229000003)과 같아야 하고 sessions.test.ts 가 대조한다.
+// 상담 진행 바꾸기 규칙. DB 함수 counsel_private._change_session(20261229000004)과 같아야 하고 sessions.test.ts 가 대조한다.
 import { t, type CopyKey } from './copy.ko.ts'
 import type { SessionStatus } from './purchases.ts'
 
@@ -61,7 +61,7 @@ export type SessionEvent = {
   session_id: string
   at: string
   actor: string | null
-  kind: 'created' | 'imported' | 'assigned' | 'reassigned' | 'status_changed' | 'rescheduled'
+  kind: 'created' | 'imported' | 'assigned' | 'reassigned' | 'status_changed' | 'rescheduled' | 'missed_call' | 'call_undone'
   from_status: string | null
   to_status: string | null
   from_center: string | null
@@ -70,8 +70,17 @@ export type SessionEvent = {
   to_scheduled_at: string | null
   from_duration_min: number | null
   to_duration_min: number | null
+  from_method: string | null
+  to_method: string | null
+  undo_of: number | null
   note: string | null
 }
 
 export const SESSION_EVENT_COLUMNS =
-  'id, session_id, at, actor, kind, from_status, to_status, from_center, to_center, from_scheduled_at, to_scheduled_at, from_duration_min, to_duration_min, note'
+  'id, session_id, at, actor, kind, from_status, to_status, from_center, to_center, from_scheduled_at, to_scheduled_at, from_duration_min, to_duration_min, from_method, to_method, undo_of, note'
+
+// 잘못 눌러 되돌린 전화 기록은 되돌린 줄과 함께 뺀다
+export function shownEvents<T extends { id: number; undo_of: number | null }>(events: T[]): T[] {
+  const undone = new Set(events.map((e) => e.undo_of))
+  return events.filter((e) => e.undo_of === null && !undone.has(e.id))
+}

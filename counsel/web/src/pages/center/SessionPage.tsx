@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Button, Stack } from '@mui/material'
-import Toast from '@seorap-web/components/Toast.tsx'
 import { sessionWhen } from '@counsel-core/booking.ts'
-import { t } from '@counsel-core/copy.ko.ts'
+import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { Loading } from '../../components/PageState'
-import { PageHead, Sub } from '../../components/center/ui'
+import { usePhone } from '../../components/center/usePhone'
+import { BackButton, PageHead, Sub } from '../../components/center/ui'
 import { getCenterSession, type CenterDetail } from '../../lib/api'
 import BookingView from './BookingView'
 import { useCenterHome, useReadOnReturn } from './centerHome'
@@ -18,12 +18,19 @@ export default function SessionPage() {
   return <SessionLoader key={id} id={id} />
 }
 
+// 저장됐는데 뒤이어 다시 읽기가 실패해도 저장된 것은 알려야 한다
+const SAVED = {
+  confirm: { done: 'booking.done', noReload: 'booking.doneNoReload' },
+  change: { done: 'change.done', noReload: 'change.doneNoReload' },
+} as const satisfies Record<string, { done: CopyKey; noReload: CopyKey }>
+
 function SessionLoader({ id }: { id: string }) {
-  const { reload } = useCenterHome()
+  const { reload, drop, notify } = useCenterHome()
+  const navigate = useNavigate()
+  const phone = usePhone()
   const [detail, setDetail] = useState<CenterDetail | null>(null)
   const [error, setError] = useState<CounselError | null>(null)
-  // 확정이 저장됐다. 뒤이어 다시 읽기가 실패해도 확정된 것은 알려야 한다
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState<keyof typeof SAVED | null>(null)
   // 다시 읽으면 고르던 값도 처음부터 시작한다
   const [round, setRound] = useState(0)
 
@@ -35,35 +42,53 @@ function SessionLoader({ id }: { id: string }) {
       setDetail(await getCenterSession(id))
       setError(null)
       seen.current = true
+      return true
     } catch (e) {
       const err = toCounselError(e)
       if (!quiet || !seen.current || err.code === 'NOT_FOUND') setError(err)
+      return false
     }
   }, [id])
-  useReadOnReturn(useCallback(() => load(true), [load]))
+  useReadOnReturn(useCallback(async () => { await load(true) }, [load]))
 
-  const refresh = async () => { await Promise.all([load(), reload()]); setRound((n) => n + 1) }
-  const again = <Button size="small" color="inherit" onClick={() => void refresh()}>{t('booking.reload')}</Button>
+  const refresh = async () => {
+    const [ok] = await Promise.all([load(), reload()])
+    setRound((n) => n + 1)
+    return ok
+  }
+  // 저장한 뒤 새로 읽는다. 읽기가 실패하면 '새로 불러오기'로 이어서 한다
+  const finish = async (what: keyof typeof SAVED | null) => {
+    setSaved(what)
+    if (!await refresh() || !what) return
+    setSaved(null)
+    notify(t(SAVED[what].done))
+  }
 
   // 없는 건, 다른 센터의 건, 주소가 잘못된 건을 모두 똑같이 알린다
   if (error) {
-    return error.code === 'NOT_FOUND' || error.code === 'generic' && !/^[0-9a-f-]{36}$/i.test(id)
-      ? <Alert severity="info" action={<Button component={Link} to="/center" size="small" color="inherit">{t('nav.todo')}</Button>}>{t('centerApp.notFound')}</Alert>
-      : <Alert severity={saved ? 'success' : 'error'} action={again}>{saved ? t('booking.doneNoReload') : errorText(error)}</Alert>
+    return (
+      <>
+        {phone && <BackButton />}
+        {error.code === 'NOT_FOUND' || error.code === 'generic' && !/^[0-9a-f-]{36}$/i.test(id)
+          ? <Alert severity="info" action={<Button component={Link} to="/center" size="small" color="inherit">{t('nav.todo')}</Button>}>{t('centerApp.notFound')}</Alert>
+          : <Alert severity={saved ? 'success' : 'error'} action={<Button size="small" color="inherit" onClick={() => void finish(saved)}>{t('booking.reload')}</Button>}>{saved ? t(SAVED[saved].noReload) : errorText(error)}</Alert>}
+      </>
+    )
   }
   if (!detail) return <Loading />
+  if (detail.status === 'requested') {
+    return (
+      <BookingView key={round} session={detail} onConfirmed={() => finish('confirm')} onReload={() => void refresh()}
+        onDeclined={() => { drop(id); void reload(); notify(t('decline.done')); void navigate('/center', { replace: true }) }}
+        onCalled={async () => { await Promise.all([load(true), reload()]) }} />
+    )
+  }
+  if (detail.status !== 'cancelled') return <VisitView key={round} session={detail} onChanged={() => finish('change')} onReload={() => void refresh()} />
   return (
-    <>
-      {detail.status === 'requested' && <BookingView key={round} session={detail} onConfirmed={async () => { setSaved(true); await refresh() }} onReload={() => void refresh()} />}
-      {(detail.status === 'confirmed' || detail.status === 'completed') && <VisitView session={detail} />}
-      {detail.status === 'cancelled' && (
-        <Stack spacing={2}>
-          <PageHead name={detail.client_name} status={detail.status} seq={detail.seq} seqCount={detail.seq_count} />
-          <Alert severity="info">{t('visit.cancelled')}</Alert>
-          {detail.scheduled_at && <Sub>{t('booking.slot')} {sessionWhen(detail.scheduled_at, detail.duration_min)}</Sub>}
-        </Stack>
-      )}
-      {saved && detail.status !== 'requested' && <Toast message={t('booking.done')} open onClose={() => setSaved(false)} />}
-    </>
+    <Stack useFlexGap spacing={2}>
+      <PageHead name={detail.client_name} status={detail.status} seq={detail.seq} seqCount={detail.seq_count} />
+      <Alert severity="info">{t('visit.cancelled')}</Alert>
+      {detail.scheduled_at && <Sub>{t('booking.slot')} {sessionWhen(detail.scheduled_at, detail.duration_min)}</Sub>}
+    </Stack>
   )
 }

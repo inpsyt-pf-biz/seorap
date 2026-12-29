@@ -1,40 +1,41 @@
 import { useState } from 'react'
-import { Box, Button, Divider, Stack, ToggleButton, ToggleButtonGroup, Typography, useMediaQuery, useTheme } from '@mui/material'
+import { Box, Button, Divider, Stack, Typography, useMediaQuery, useTheme } from '@mui/material'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
-import {
-  DEFAULT_DURATION, QUICK_DURATIONS, birthText, busyBlocks, contactBy, durationText, firstWeek, fitText, freeTime, isoDayText, maxDuration, methodFromPreference, preferredMethodText, sessionWhen,
-  slotIso, splitSchedule, weekOf,
-} from '@counsel-core/booking.ts'
+import { birthText, contactBy, durationText, fitText, isoDayText, maxDuration, preferredMethodText, rangeText, dayText, splitSchedule, visitText } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
-import { SESSION_METHODS, methodLabel, type SessionMethod } from '@counsel-core/sessions.ts'
+import { methodLabel } from '@counsel-core/sessions.ts'
+import { LengthChoice, MethodChoice } from '../../components/center/choices'
 import ConfirmBookingDialog from '../../components/center/ConfirmBookingDialog'
+import DayTimePicker from '../../components/center/DayTimePicker'
+import DeclineDialog from '../../components/center/DeclineDialog'
 import { guardianText } from '../../components/center/guardian'
+import { MissedButton, MissedNotice, MissedText, useMissedCall } from '../../components/center/MissedCall'
 import PhoneButton, { Guardian } from '../../components/center/PhoneButton'
-import { Field, PageHead, Slot, Sub } from '../../components/center/ui'
-import WeekGrid, { type Pick } from '../../components/center/WeekGrid'
+import { usePhone } from '../../components/center/usePhone'
+import { BottomBar, Field, H2, PageHead, Row, Slot, Sub } from '../../components/center/ui'
+import WeekGrid from '../../components/center/WeekGrid'
 import type { CenterRequestDetail } from '../../lib/api'
 import { tokens } from '../../theme/admin'
-import { useCenterHome, useHeight } from './centerHome'
+import { useHeight } from './centerHome'
+import { usePlan } from './usePlan'
 
-type Props = { session: CenterRequestDetail; onConfirmed: () => Promise<void>; onReload: () => void }
+type Props = {
+  session: CenterRequestDetail
+  onConfirmed: () => Promise<void>
+  onDeclined: () => void
+  // 전화 기록을 남겼거나 되돌렸다. 고르던 시간은 그대로 두고 다시 읽는다
+  onCalled: () => Promise<void>
+  onReload: () => void
+}
 
-// 고객과 통화하면서 시간을 정하는 화면. 왼쪽에 전화할 때 볼 것, 오른쪽에 한 주 시간표
-export default function BookingView({ session: s, onConfirmed, onReload }: Props) {
-  const { home, reload } = useCenterHome()
-  const wishDay = (s.seq === 1 && s.availability?.wish_date) || null
-  const [week, setWeek] = useState(() => firstWeek(new Date(), wishDay ?? s.availability?.start_date))
-  const [pick, setPick] = useState<Pick | null>(null)
-  // 고른 길이. 자정에 가까운 시각을 고르면 자정까지만 쓴다
-  const [length, setLength] = useState(DEFAULT_DURATION)
-  const duration = pick ? Math.min(length, maxDuration(pick.minutes)) : length
-  const [method, setMethod] = useState<SessionMethod | ''>(() => methodFromPreference(s.preferred_method))
-  const [asking, setAsking] = useState(false)
-  // 확정한 직후 목록이 먼저 새로 읽혀도 자기 자신과 겹친다고 하지 않게 이 건은 뺀다
-  const booked = home.sessions.flatMap((x) => (x.id !== s.id && x.status === 'confirmed' && x.scheduled_at ? [{ id: x.id, name: x.client_name ?? t('center.empty'), scheduledAt: x.scheduled_at, duration: x.duration_min ?? DEFAULT_DURATION }] : []))
-  const at = pick ? slotIso(pick.day, pick.minutes) : null
-  const ready = !!at && !!method
+// 고객과 통화하면서 시간을 정하는 화면. PC 에서는 왼쪽에 전화할 때 볼 것, 오른쪽에 한 주 시간표. 휴대폰에서는 위에서 아래로 놓는다
+export default function BookingView({ session: s, onConfirmed, onDeclined, onCalled, onReload }: Props) {
+  const phone = usePhone()
+  const plan = usePlan(s)
+  const missed = useMissedCall(s.id, onCalled)
+  const { pick, at, duration, method, free, wish: wishDay } = plan
+  const [open, setOpen] = useState<'confirm' | 'decline' | null>(null)
   const { available, call, wish } = splitSchedule(s.preferred_schedule, s.preferred_method, s.seq)
-  const free = freeTime(s.availability)
   const fit = pick && fitText(free, wishDay, pick.day, pick.minutes, duration)
   const due = contactBy(s, new Date())
   // 창이 좁아 고객 정보가 시간표 위에 놓이면, 아래로 내려갔을 때 가능한 때가 보이지 않는다. 붙어 있는 일시 칸에 한 줄로 함께 보인다
@@ -45,65 +46,115 @@ export default function BookingView({ session: s, onConfirmed, onReload }: Props
     : fit ? fit
     : stacked && available ? <Box sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('todo.available')} {available}</Box>
     : t(at ? 'booking.slotReady' : 'booking.slotNoneHelp')
+  const max = pick ? maxDuration(pick.minutes) : undefined
 
-  return (
+  // 전화할 때 볼 것. PC 는 이름 아래에 내용, 휴대폰은 이름 옆에 내용을 둔다
+  const facts = (Line: typeof Row) => (
+    <>
+      <Line label={t(phone ? 'todo.callTime' : 'booking.callTime')}>{call}</Line>
+      <Line label={t('centerApp.guardianPlain')}>{guardianText(s) && <Guardian contact={s} />}</Line>
+      <Line label={t(phone ? 'todo.wish' : 'booking.wish')}>{wish}</Line>
+      <Line label={t('todo.available')}>{available}</Line>
+      <Line label={t('todo.counsel')}>{[s.product_name, preferredMethodText(s.preferred_method)].filter(Boolean).join(', ')}</Line>
+      <Line label={t('booking.birth')}>{birthText(s.client_birth)}</Line>
+    </>
+  )
+  const locked = (
+    <Stack direction="row" sx={{ gap: 0.75, mt: 1, color: 'text.secondary' }}>
+      <LockOutlinedIcon sx={{ fontSize: 18, mt: '2px' }} />
+      <Sub>{t('booking.locked')}</Sub>
+    </Stack>
+  )
+  const decline = (
+    <Button color="inherit" onClick={() => setOpen('decline')} sx={{ alignSelf: 'flex-start', px: 0, mt: 0.5, fontSize: 14, color: 'text.secondary', textDecoration: 'underline', textUnderlineOffset: '3px', '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}>{t('decline.open')}</Button>
+  )
+  const confirm = <Button variant="contained" disabled={!at || !method} onClick={() => setOpen('confirm')} sx={{ height: { xs: 52, md: 44 }, flexShrink: 0 }}>{t('booking.confirm')}</Button>
+
+  const onPhone = () => (
+    <Box>
+      <PageHead name={s.client_name} status={s.status} seq={s.seq} seqCount={s.seq_count} />
+      <Stack direction="row" sx={{ gap: 1, mt: 2, flexWrap: 'wrap' }}>
+        <PhoneButton contact={s} full />
+        <MissedButton call={missed} />
+      </Stack>
+      <Box sx={{ mt: 1 }}><MissedText s={s} stacked /></Box>
+      <Box sx={{ bgcolor: tokens.surface[50], borderRadius: tokens.radius.control, px: 1.75, py: 1.25, mt: 1.5, mb: 2.5 }}>
+        <Row label={t('booking.dueLabel')}>{due && (due.late ? <Box component="span" sx={{ color: tokens.tone.caution.fg }}>{t('todo.late')}</Box> : t('booking.dueShort', { date: due.date }))}</Row>
+        {facts(Row)}
+        <Row label={t('phone.note')}>{s.note}</Row>
+      </Box>
+      <DayTimePicker plan={plan} />
+      <Stack spacing={2} sx={{ borderTop: `1px solid ${tokens.surface[200]}`, pt: 2, mt: 0.5, mb: 2 }}>
+        <Box>
+          <Box sx={{ mb: 1 }}><H2>{t('booking.duration')}</H2></Box>
+          <LengthChoice wide value={duration} onChange={plan.setLength} max={max} />
+        </Box>
+        <Box>
+          <Box id="booking-method" sx={{ mb: 1 }}><H2>{t('booking.method')}</H2></Box>
+          <MethodChoice wide labelledBy="booking-method" value={method} onChange={plan.setMethod} />
+        </Box>
+      </Stack>
+      <Sub>{t('booking.outside')}{plan.center.operating_hours && <><br />{t('booking.hours', { hours: plan.center.operating_hours })}</>}</Sub>
+      {locked}
+      {decline}
+      <BottomBar>
+        <Box sx={{ flex: 1, minWidth: 0 }} aria-live="polite">
+          {pick ? (
+            <>
+              <Sub sx={method ? undefined : { color: tokens.tone.caution.fg, fontWeight: 600 }}>{[dayText(pick.day), durationText(duration), methodLabel(method) || t('booking.slotNoMethod')].join(', ')}</Sub>
+              <Typography sx={{ fontWeight: 700, fontSize: 18, lineHeight: 1.35, color: tokens.teal[900] }}>{rangeText(pick.minutes, duration)}</Typography>
+            </>
+          ) : <Typography sx={{ color: 'text.secondary' }}>{t('phone.none')}</Typography>}
+        </Box>
+        {confirm}
+      </BottomBar>
+    </Box>
+  )
+
+  const onPc = () => (
     <Stack spacing={2}>
       <PageHead name={s.client_name} status={s.status} seq={s.seq} seqCount={s.seq_count} right={
         <Sub>{due ? t(due.late ? 'booking.late' : 'booking.due', { date: due.date }) : t('todo.submitted', { date: isoDayText(s.submitted_at) })}</Sub>
       } />
       {/* 저녁 시간을 고르느라 아래로 내려가도 고른 시간과 확정 버튼이 보이게 붙여 둔다 */}
-      <Box ref={bar} sx={{ position: { md: 'sticky' }, top: 0, zIndex: 2, bgcolor: tokens.surface[0], py: { md: 1 } }}>
+      <Box ref={bar} sx={{ position: 'sticky', top: 0, zIndex: 2, bgcolor: tokens.surface[0], py: 1 }}>
         <Slot state={at ? 'pick' : 'none'}
-          main={at ? [sessionWhen(at, duration), methodLabel(method)].filter(Boolean).join(', ') : t('booking.slotNone')}
-          sub={help}
-          right={<>
-            <ToggleButtonGroup exclusive value={duration} aria-label={t('booking.duration')} onChange={(_, v: number | null) => { if (v) setLength(v) }}>
-              {QUICK_DURATIONS.map((x) => (
-                <ToggleButton key={x} value={x} disabled={!!pick && x > maxDuration(pick.minutes)} sx={{
-                  height: 44, px: 1.25, fontSize: 14, fontWeight: 600, color: 'text.primary', borderColor: tokens.surface[300], whiteSpace: 'nowrap',
-                  '&.Mui-selected, &.Mui-selected:hover': { bgcolor: tokens.teal[100], color: tokens.teal[700] },
-                }}>{durationText(x)}</ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-            <Button variant="contained" disabled={!ready} onClick={() => setAsking(true)}>{t('booking.confirm')}</Button>
-          </>} />
+          main={at ? visitText(at, duration, method) : t('booking.slotNone')}
+          sub={help} right={<><LengthChoice value={duration} onChange={plan.setLength} max={max} />{confirm}</>} />
       </Box>
       <Stack direction={{ xs: 'column', lg: 'row' }} sx={{ gap: 3 }}>
         <Box sx={{ width: { lg: 256 }, flexShrink: 0, position: { lg: 'sticky' }, top: barHeight + 12, alignSelf: { lg: 'flex-start' } }}>
-          <Stack direction="row" sx={{ maxWidth: { md: 256 } }}><PhoneButton contact={s} full /></Stack>
-          <Box sx={{ mt: 1, display: { md: 'grid', lg: 'block' }, gridTemplateColumns: '1fr 1fr', columnGap: 3 }}>
-            <Field label={t('booking.callTime')}>{call}</Field>
-            <Field label={t('centerApp.guardianPlain')}>{guardianText(s) && <Guardian contact={s} />}</Field>
-            <Field label={t('booking.wish')}>{wish}</Field>
-            <Field label={t('todo.available')}>{available}</Field>
-            <Field label={t('todo.counsel')}>{[s.product_name, preferredMethodText(s.preferred_method)].filter(Boolean).join(', ')}</Field>
-            <Field label={t('booking.birth')}>{birthText(s.client_birth)}</Field>
+          <Box sx={{ display: 'flex', flexDirection: { md: 'row', lg: 'column' }, gap: 1, maxWidth: { md: 420 } }}>
+            <Stack direction="row" sx={{ flex: { md: 1, lg: 'none' } }}><PhoneButton contact={s} full /></Stack>
+            <MissedButton call={missed} />
+          </Box>
+          <Box sx={{ mt: 1 }}><MissedText s={s} stacked /></Box>
+          <Box sx={{ mt: 0.5, display: { md: 'grid', lg: 'block' }, gridTemplateColumns: '1fr 1fr', columnGap: 3 }}>
+            {facts(Field)}
             <Field label={t('todo.note')} text>{s.note}</Field>
           </Box>
-          <Stack direction="row" sx={{ gap: 0.75, mt: 1, color: 'text.secondary' }}>
-            <LockOutlinedIcon sx={{ fontSize: 18, mt: '2px' }} />
-            <Sub>{t('booking.locked')}</Sub>
-          </Stack>
+          {locked}
+          {decline}
         </Box>
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', lg: 'block' } }} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <WeekGrid week={week} onWeek={setWeek} pick={pick} onPick={setPick} duration={duration} onDuration={setLength} stickyTop={barHeight} busy={busyBlocks(booked, weekOf(week))} free={free} wish={wishDay} hours={home.center.operating_hours} />
+          <WeekGrid title={t('booking.pick')} plan={plan} stickyTop={barHeight} />
           <Stack direction="row" sx={{ alignItems: 'center', gap: 1, mt: 2 }}>
             <Typography id="booking-method" sx={{ fontWeight: 700, fontSize: 15, width: 76, flexShrink: 0 }}>{t('booking.method')}</Typography>
-            <ToggleButtonGroup exclusive value={method} aria-labelledby="booking-method" onChange={(_, v: SessionMethod | null) => { if (v) setMethod(v) }} sx={{ gap: 1 }}>
-              {SESSION_METHODS.map((m) => (
-                <ToggleButton key={m} value={m} sx={{
-                  width: 120, height: 44, fontSize: 15, fontWeight: 600, color: 'text.primary', border: `1px solid ${tokens.surface[300]} !important`, borderRadius: `${tokens.radius.control} !important`,
-                  '&.Mui-selected, &.Mui-selected:hover': { bgcolor: tokens.teal[50], color: tokens.teal[700], border: `2px solid ${tokens.teal[700]} !important` },
-                }}>{methodLabel(m)}</ToggleButton>
-              ))}
-            </ToggleButtonGroup>
+            <MethodChoice labelledBy="booking-method" value={method} onChange={plan.setMethod} />
           </Stack>
         </Box>
       </Stack>
-      {asking && at && method && (
-        <ConfirmBookingDialog session={s} center={home.center} scheduledAt={at} duration={duration} method={method} booked={booked} free={free} onCheck={reload} onClose={() => setAsking(false)} onDone={onConfirmed} onReload={onReload} />
-      )}
     </Stack>
+  )
+
+  // 폭이 바뀌어도 열어 둔 창과 안내가 닫히지 않게 두 모양 바깥에 둔다
+  return (
+    <>
+      {phone ? onPhone() : onPc()}
+      {open === 'confirm' && at && method && <ConfirmBookingDialog session={s} plan={plan} at={at} method={method} onClose={() => setOpen(null)} onDone={onConfirmed} onReload={onReload} />}
+      {open === 'decline' && <DeclineDialog session={s} onClose={() => setOpen(null)} onDone={onDeclined} onReload={onReload} />}
+      <MissedNotice call={missed} />
+    </>
   )
 }

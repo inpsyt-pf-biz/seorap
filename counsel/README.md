@@ -94,7 +94,7 @@ counsel/
   docs/            가정 목록, 네이버 상품주문 칸 목록
   web/             화면 (Vite + React + MUI)
     src/pages/admin/counsel/   인싸이트 화면. 나중에 서랍 어드민으로 옮길 폴더
-    src/pages/center/          협력센터 화면(할 일, 시간 정하기, 확정된 상담)
+    src/pages/center/          협력센터 화면(할 일, 시간 정하기, 확정된 상담, 상담 목록)
     src/demo/      체험판 전용(가짜 DB·안내 띠·검수 의견). 평소 화면은 쓰지 않는다
 ```
 
@@ -117,13 +117,13 @@ counsel/
   | `purchase.manage` 구매 건 등록·시트 가져오기 | O | O | |
   | `session.assign` 센터 배정 | O | O | |
   | `session.manage` 예약 확정·변경·완료·불가·취소 | O | O | |
-  | `session.book` 자기 센터 예약 요청을 확정 | | | O |
+  | `session.book` 자기 센터 예약 요청을 확정·돌려보내기, 확정한 예약 변경, 안 받은 전화 기록 | | | O |
   | `note.write` 건 메모 | O | O | |
   | `settlement.view` 정산 예정 금액·수수료 보기 | O | | |
 
 - 상담 기록(`session_events`)과 건 메모(`purchase_notes`)는 덧붙이기만 됩니다. 고치거나 지우는 것은 DB가 막습니다.
 - 읽기 권한은 DB 행 단위 권한(RLS)이 정합니다. 본사 소속만 표를 읽습니다.
-- 센터 계정은 표를 읽지 못하고, 정해진 칸만 돌려주는 함수 세 개(`rpc_center_sessions`, `rpc_center_session`, `rpc_center_update_session`)만 부릅니다. 자기 센터에 요청되었거나 확정된 건만 나오고, 신청한 이유와 상담 주제는 예약이 확정된 뒤에 나옵니다. 복용 약물·진단명과 결과지는 나오지 않습니다.
+- 센터 계정은 표를 읽지 못하고, 정해진 칸만 돌려주는 함수(`rpc_center_sessions`, `rpc_center_session`)와 상담을 바꾸는 함수(`rpc_center_update_session`, `rpc_center_missed_call`, `rpc_center_undo_missed_call`)만 부릅니다. 자기 센터에 요청되었거나 확정된 건만 나오고, 신청한 이유와 상담 주제는 예약이 확정된 뒤에 나옵니다. 복용 약물·진단명과 결과지는 나오지 않습니다.
 - 센터 계정이 고객 정보를 열면 누가 언제 어느 건을 열었는지 `center_access_log`에 남습니다.
 - 소속을 끝내면(`left_at`) 다음 요청부터 바로 막힙니다.
 
@@ -150,4 +150,4 @@ counsel/
 
 ## 다음 단계
 
-센터 화면에 예약 변경·안 받음·맡기 어려움, 휴대폰 화면을 더합니다. 네이버 응답 원본 보관은 연동 쪽 설계에서 따로 정합니다. 지금까지의 가정은 `docs/assumptions.md`에 있습니다.
+인싸이트 상세 화면에서 센터를 고르고 바로 예약을 요청하게 하고, 구매 건 목록을 할 일 순서로 묶습니다. 네이버 응답 원본 보관은 연동 쪽 설계에서 따로 정합니다. 지금까지의 가정은 `docs/assumptions.md`에 있습니다.

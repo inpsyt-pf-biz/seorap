@@ -7,7 +7,7 @@ import { t } from './copy.ko.ts'
 import { addDays } from './dateRange.ts'
 import { parseSlot } from './forms.ts'
 import { EXAM_DUE_DAYS } from './purchases.ts'
-import type { SessionMethod } from './sessions.ts'
+import { methodLabel, type SessionMethod } from './sessions.ts'
 
 // 고르는 단위(분). 시작은 정각과 30분만(DB 함수 rpc_center_update_session), 길이는 30분 단위로 8시간까지(_change_session)
 export const SLOT_MINUTES = 30
@@ -43,8 +43,9 @@ export function firstWeek(now: Date, wish: string | null = null): string {
 const p2 = (n: number) => String(n).padStart(2, '0')
 export const slotIso = (day: string, minutes: number) => `${day}T${p2(Math.floor(minutes / 60))}:${p2(minutes % 60)}:00+09:00`
 
-// 저장된 일시를 시간표 자리(날짜와 분)로 바꾼다
-export function slotOf(iso: string): { day: string; minutes: number } {
+// 시간표 자리: 날짜와, 0시부터 센 분
+export type Slot = { day: string; minutes: number }
+export function slotOf(iso: string): Slot {
   const [day, time] = formatKstDateTime(iso).split(' ')
   const [h, m] = time.split(':').map(Number)
   return { day, minutes: h * 60 + m }
@@ -82,12 +83,25 @@ export function rangeText(minutes: number, duration: number): string {
   const to = end === DAY_END ? '자정' : minutesText(end)
   return `${minutesText(minutes)}~${(minutes < DAY_END / 2) === (end < DAY_END / 2) ? to.replace(/^오[전후] /, '') : to}`
 }
-// '1월 6일(수) 오후 7시~9시 (2시간)'. 길이를 남기지 않던 때의 기록은 시작 시각만. 반년 넘게 떨어진 날은 어느 해인지도 적는다
-export function sessionWhen(iso: string, duration: number | null, now = new Date()): string {
+// 전화한 때. 오늘이면 '오늘 오후 12시 20분'
+export function callWhen(iso: string, now: Date): string {
+  const text = bookingWhen(iso)
+  return kstToday(new Date(iso)) === kstToday(now) ? t('call.today', { time: text.slice(text.indexOf(' ', text.indexOf(')')) + 1) }) : text
+}
+// '1월 6일(수) 오후 7시~9시'. 길이를 남기지 않던 때의 기록은 시작 시각만. 반년 넘게 떨어진 날은 어느 해인지도 적는다
+export function sessionSpan(iso: string, duration: number | null, now = new Date()): string {
   const { day, minutes } = slotOf(iso)
   const year = Math.abs(Date.parse(iso) - now.getTime()) > 183 * 86_400_000 ? `${day.slice(0, 4)}년 ` : ''
-  return year + (duration ? `${dayText(day)} ${rangeText(minutes, duration)} (${durationText(duration)})` : bookingWhen(iso))
+  return `${year}${dayText(day)} ${duration ? rangeText(minutes, duration) : minutesText(minutes)}`
 }
+// '1월 6일(수) 오후 7시~9시 (2시간)'
+export const sessionWhen = (iso: string, duration: number | null, now = new Date()): string =>
+  sessionSpan(iso, duration, now) + (duration ? ` (${durationText(duration)})` : '')
+// '1월 6일(수) 오후 7시~9시 (2시간), 비대면'. 정해지지 않은 것은 뺀다
+export const visitText = (iso: string | null, duration: number | null, method: string | null): string =>
+  [iso && sessionWhen(iso, duration), methodLabel(method)].filter(Boolean).join(', ')
+// 좁은 화면에서 날짜와 시각, 길이 사이에서만 줄이 바뀌게 나머지 빈칸을 붙인다
+export const tidyWhen = (text: string) => text.replace(/(?<![),]) (?!\()/g, '\u00a0')
 
 // 신청서에 적힌 상담 방식에서 처음 고를 값을 정한다. 둘 다 되거나 알 수 없으면 비워 두고 센터가 고른다
 export function methodFromPreference(text: string | null): SessionMethod | '' {

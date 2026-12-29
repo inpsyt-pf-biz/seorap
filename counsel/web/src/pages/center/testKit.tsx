@@ -10,7 +10,7 @@ export const NOW = new Date('2026-12-29T10:00:00+09:00')
 export const request = {
   id: 'r1', seq: 1, seq_count: 1, status: 'requested' as const, first_contact: true, client_name: '김서연', scheduled_at: null, duration_min: null, method: null,
   client_phone: '010-0000-2841', guardian_name: null, guardian_phone: null, submitted_at: '2026-12-28T21:14:00+09:00', product_name: 'STS 커플 기질검사',
-  preferred_schedule: '평일 저녁', preferred_method: '대면', note: '주차가 되는지 물어보셨어요',
+  preferred_schedule: '평일 저녁', preferred_method: '대면', note: '주차가 되는지 물어보셨어요', missed_calls: 0, missed_at: null,
 }
 export const booked = { id: 'b1', seq: 1, seq_count: 1, status: 'confirmed' as const, client_name: '박지호', scheduled_at: '2027-01-06T15:00:00+09:00', duration_min: 60, method: 'offline', tests_total: 2, tests_left: 1 }
 export const home = (over: Partial<CenterHome> = {}): CenterHome => ({
@@ -24,7 +24,7 @@ export const wished: CenterRequestDetail = {
 }
 export const confirmed: CenterDetail = {
   ...request, status: 'confirmed', version: 3, client_birth: null, tests_pending: true, tests_locked: false, scheduled_at: '2027-01-06T19:00:00+09:00', duration_min: 60, method: 'offline', reason: '진로가 고민이에요', expectation: null, counsel_field: null, together: '연애 2년', tests: [],
-  events: [{ id: 2, at: '2026-12-29T01:00:00Z', kind: 'status_changed', to_status: 'confirmed', to_scheduled_at: '2027-01-06T19:00:00+09:00', to_duration_min: 60, by_center: true }],
+  events: [{ id: 2, at: '2026-12-29T01:00:00Z', kind: 'status_changed', to_status: 'confirmed', to_scheduled_at: '2027-01-06T19:00:00+09:00', to_duration_min: 60, to_method: 'offline', by_center: true }],
 }
 
 export const ctx = (hq: boolean): MyContext => ({

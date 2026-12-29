@@ -304,16 +304,20 @@ type CenterRequest = CenterContact & {
   submitted_at: string; product_name: string | null; preferred_schedule: string | null; preferred_method: string | null; note: string | null
 }
 // first_contact: 신청한 고객에게 처음 연락하는 건. 다음 회차와 한 번 확정했다가 다시 배정한 건은 아니다
-export type CenterRequested = CenterItemBase & CenterRequest & { status: 'requested'; first_contact: boolean }
+// missed_calls: 이 요청을 받고 전화했는데 안 받으신 횟수, missed_at: 그 마지막 때
+type CenterCalls = { first_contact: boolean; missed_calls: number; missed_at: string | null }
+export type CenterRequested = CenterItemBase & CenterRequest & CenterCalls & { status: 'requested' }
 export type CenterBooked = CenterItemBase & { status: 'confirmed' | 'completed'; tests_total: number; tests_left: number }
 export type CenterItem = CenterRequested | CenterBooked | (CenterItemBase & { status: 'cancelled' })
 export type CenterHome = { center: CenterInfo; hq_phone: string | null; sessions: CenterItem[] }
 
-export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; to_duration_min: number | null; by_center: boolean }
+export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; to_duration_min: number | null; to_method: string | null; by_center: boolean }
 type CenterVisitBase = CenterItemBase & CenterRequest & { version: number; client_birth: string | null; tests_pending: boolean; tests_locked: boolean; events: CenterEvent[] }
-export type CenterRequestDetail = CenterVisitBase & { status: 'requested'; first_contact: boolean; availability: LedgerAvailability | null }
+export type CenterRequestDetail = CenterVisitBase & CenterCalls & { status: 'requested'; availability: LedgerAvailability | null }
 export type CenterBookedDetail = CenterVisitBase & {
   status: 'confirmed' | 'completed'; reason: string | null; expectation: string | null; counsel_field: string | null; together: string | null
+  // 상담을 마친 건에는 없다
+  availability?: LedgerAvailability | null
   tests: Pick<PurchaseTest, 'test_name' | 'unit_no' | 'exam_status'>[]
 }
 export type CenterCancelledDetail = CenterItemBase & { status: 'cancelled'; version: number }
@@ -327,10 +331,23 @@ export function getCenterSession(id: string): Promise<CenterDetail> {
   return run<CenterDetail>(supabase.rpc('rpc_center_session', { p_session_id: id }))
 }
 
-export function confirmCenterSession(id: string, version: number, scheduledAt: string, duration: number, method: SessionMethod): Promise<number> {
+type CenterPlan = { scheduledAt: string; duration: number; method: SessionMethod }
+function updateCenterSession(id: string, version: number, action: 'confirm' | 'reschedule' | 'decline', plan: CenterPlan | null, reason: string | null): Promise<number> {
   return run<number>(supabase.rpc('rpc_center_update_session', {
-    p_session_id: id, p_version: version, p_action: 'confirm', p_scheduled_at: scheduledAt, p_duration_min: duration, p_method: method,
+    p_session_id: id, p_version: version, p_action: action, p_scheduled_at: plan?.scheduledAt ?? null, p_duration_min: plan?.duration ?? null, p_method: plan?.method ?? null, p_reason: reason,
   }))
+}
+export const confirmCenterSession = (id: string, version: number, scheduledAt: string, duration: number, method: SessionMethod) =>
+  updateCenterSession(id, version, 'confirm', { scheduledAt, duration, method }, null)
+export const rescheduleCenterSession = (id: string, version: number, plan: CenterPlan, reason: string) => updateCenterSession(id, version, 'reschedule', plan, reason)
+export const declineCenterSession = (id: string, version: number, reason: string) => updateCenterSession(id, version, 'decline', null, reason)
+
+// 전화했는데 안 받으셨다고 남긴다. 돌려받은 번호로 되돌린다
+export function logMissedCall(id: string): Promise<number> {
+  return run<number>(supabase.rpc('rpc_center_missed_call', { p_session_id: id }))
+}
+export async function undoMissedCall(id: string, eventId: number): Promise<void> {
+  await run<null>(supabase.rpc('rpc_center_undo_missed_call', { p_session_id: id, p_event_id: eventId }))
 }
 
 // 서랍 도움말 (10-30)

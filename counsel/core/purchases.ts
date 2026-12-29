@@ -208,7 +208,8 @@ export function purchaseTodo(p: TodoRow, today: string): Todo | null {
   const n = p.naver_product_orders
   if (n && orderTone(n.product_order_status, n.claim_status) === 'warning') return { kind: 'claim', rank: 1, tone: 'warning', label: t('purchases.todo.claim'), since: p.paid_at ?? p.created_at }
   if (!s) return null
-  if (s.status === 'unable') return { kind: 'reassign', rank: 2, tone: 'warning', label: t('purchases.todo.reassign'), since: p.paid_at ?? p.created_at }
+  // 상담이 여러 번이면 뒤 회차만 돌아오기도 한다. 어느 회차든 센터가 맡기 어렵다고 했으면 다른 센터를 찾아야 한다
+  if (p.sessions.some((x) => x.status === 'unable')) return { kind: 'reassign', rank: 2, tone: 'warning', label: t('purchases.todo.reassign'), since: p.paid_at ?? p.created_at }
   if (s.status !== 'unassigned') return null
   if (p.applications) return { kind: 'assign', rank: 3, tone: 'neutral', label: t('purchases.todo.assign'), since: p.applications.submitted_at ?? p.created_at }
   const paid = p.paid_at ?? p.created_at

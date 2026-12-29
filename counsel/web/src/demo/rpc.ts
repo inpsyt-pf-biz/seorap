@@ -84,7 +84,7 @@ function addEvent(db: DemoDb, e: Row) {
   const events = tbl(db, 'session_events')
   events.push({
     id: nextId(events), at: now(), actor: uid(db), from_status: null, to_status: null, from_center: null, to_center: null,
-    from_scheduled_at: null, to_scheduled_at: null, from_duration_min: null, to_duration_min: null, note: null, ...e,
+    from_scheduled_at: null, to_scheduled_at: null, from_duration_min: null, to_duration_min: null, from_method: null, to_method: null, undo_of: null, note: null, ...e,
   })
 }
 
@@ -259,7 +259,7 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     }
     const duration = p.p_duration_min as number | null
     if (schedule && !(DURATIONS.includes(duration ?? 0) && duration! <= maxDuration(slotOf(at!).minutes))) fail('INVALID_INPUT', 'duration_min')
-    const before = { center: s.center_id ?? null, scheduled: s.scheduled_at ?? null, duration: s.duration_min ?? null }
+    const before = { center: s.center_id ?? null, scheduled: s.scheduled_at ?? null, duration: s.duration_min ?? null, method: s.method ?? null }
     s.status = to
     if (schedule) {
       s.scheduled_at = at
@@ -271,7 +271,8 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     addEvent(db, {
       session_id: s.id, kind: action === 'reschedule' ? 'rescheduled' : 'status_changed', from_status: from, to_status: to,
       from_center: before.center, to_center: before.center, from_scheduled_at: before.scheduled, to_scheduled_at: schedule ? at : before.scheduled,
-      from_duration_min: before.duration, to_duration_min: schedule ? duration : before.duration, note: reason,
+      from_duration_min: before.duration, to_duration_min: schedule ? duration : before.duration,
+      from_method: before.method, to_method: s.method ?? null, note: reason,
     })
     return s.version
   },

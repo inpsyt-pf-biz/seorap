@@ -188,6 +188,11 @@ Deno.test('할 일: 이유 하나씩, 급한 순서(응시 기한 → 취소 요
   assertEquals(kind(todoRow('confirmed', { app: 'x', at: '2026-11-02T05:00:00Z', tests: ['completed', 'completed'] })), null)
   assertEquals(kind(todoRow('requested', { app: 'x', claim: 'CANCEL_REQUEST' })), 'claim')
   assertEquals(kind(todoRow('unable', { app: 'x' })), 'reassign')
+  // 상담이 여러 번이면 뒤 회차만 돌아와도 알 수 있다
+  for (const first of ['requested', 'confirmed', 'completed'] as const) {
+    const row = todoRow(first, { app: 'x' })
+    assertEquals(kind({ ...row, sessions: [...row.sessions, { ...row.sessions[0], id: 'second', seq: 2, status: 'unable' }] }), 'reassign', first)
+  }
   assertEquals(kind(todoRow('unassigned', { app: '2026-10-27T04:00:00Z' })), 'assign')
   // 신청서 없이 3일째부터 독촉(한국 날짜 기준)
   assertEquals(purchaseTodo(todoRow('unassigned', { paid: '2026-10-26T15:30:00Z' }), today)?.label, '신청서 독촉 3일')

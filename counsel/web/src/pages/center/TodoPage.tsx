@@ -1,14 +1,14 @@
 import { Link } from 'react-router-dom'
-import { Box, Button, ButtonBase, Paper, Stack, Typography } from '@mui/material'
-import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import { contactBy, dayText, isoDayText, kstToday, preferredMethodText, sessionWhen, splitSchedule } from '@counsel-core/booking.ts'
+import { Box, Button, Stack, Typography } from '@mui/material'
+import { contactBy, dayText, isoDayText, kstToday, preferredMethodText, splitSchedule } from '@counsel-core/booking.ts'
 import { t } from '@counsel-core/copy.ko.ts'
-import { methodLabel } from '@counsel-core/sessions.ts'
 import { formatKstDate } from '@seorap-core/time.ts'
 import PhoneButton, { Guardian, phoneOf } from '../../components/center/PhoneButton'
 import { guardianText } from '../../components/center/guardian'
+import { MissedText } from '../../components/center/MissedCall'
+import { SessionList, type Visit } from '../../components/center/SessionRow'
 import { H2, Row, Sub, Tag } from '../../components/center/ui'
-import type { CenterItem, CenterRequested } from '../../lib/api'
+import type { CenterRequested } from '../../lib/api'
 import { tokens } from '../../theme/admin'
 import { useCenterHome } from './centerHome'
 
@@ -28,6 +28,7 @@ function RequestCard({ s }: { s: CenterRequested }) {
             ? <Tag tone={tokens.tone.caution}>{t('todo.late')}</Tag>
             : <Tag>{due ? t('todo.due', { date: due.date }) : t('todo.submitted', { date: isoDayText(s.submitted_at) })}</Tag>}
         </Stack>
+        {s.missed_calls > 0 && <Box sx={{ mb: 0.75 }}><MissedText s={s} /></Box>}
         <Row label={t('todo.callTime')}>{call}</Row>
         <Row label={t('centerApp.guardianPlain')}>{guardianText(s) && <Guardian contact={s} />}</Row>
         <Row label={t('todo.wish')}>{wish}</Row>
@@ -40,30 +41,10 @@ function RequestCard({ s }: { s: CenterRequested }) {
           </Box>
         )}
       </Box>
-      <Stack direction="row" sx={{ gap: 1, flexWrap: { xs: 'wrap', md: 'nowrap' } }}>
-        <PhoneButton contact={s} full />
-        <Button component={Link} to={`/center/sessions/${s.id}`} variant="contained" sx={{ flex: { xs: '1 0 auto', md: 'none' }, whiteSpace: 'nowrap' }}>{t('todo.open')}</Button>
+      <Stack direction="row" sx={{ gap: 1 }}>
+        <PhoneButton contact={s} full call />
+        <Button component={Link} to={`/center/sessions/${s.id}`} variant="contained" sx={{ flex: { xs: 1, md: 'none' }, whiteSpace: 'nowrap' }}>{t('todo.open')}</Button>
       </Stack>
-    </Box>
-  )
-}
-
-type Upcoming = Exclude<CenterItem, CenterRequested>
-function UpcomingRow({ s }: { s: Upcoming }) {
-  const cancelled = s.status === 'cancelled'
-  const tests = cancelled || s.tests_total === 0 ? null : s.tests_left === 0 ? t('todo.testsDone') : t('todo.testsLeft', { total: s.tests_total, left: s.tests_left })
-  return (
-    <Box component="li" sx={{ '& + &': { borderTop: `1px solid ${tokens.surface[200]}` } }}>
-      <ButtonBase component={Link} to={`/center/sessions/${s.id}`} sx={{ width: '100%', px: 2.25, py: 1.5, gap: 2, justifyContent: 'flex-start', textAlign: 'left', '&:hover': { bgcolor: tokens.surface[50] } }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography component="div" sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-            <Box component="span" sx={cancelled ? { color: 'text.secondary', textDecoration: 'line-through' } : undefined}>{s.scheduled_at ? sessionWhen(s.scheduled_at, s.duration_min) : t('center.empty')}</Box>
-            {cancelled && <Tag tone={tokens.tone.warm}>{t('todo.cancelled')}</Tag>}
-          </Typography>
-          <Sub>{[[s.client_name, methodLabel(s.method)].filter(Boolean).join(', '), tests].filter(Boolean).join(' · ')}</Sub>
-        </Box>
-        <ChevronRightIcon sx={{ color: 'text.secondary' }} />
-      </ButtonBase>
     </Box>
   )
 }
@@ -78,7 +59,7 @@ export default function TodoPage() {
   const requests = home.sessions.filter((s) => s.status === 'requested')
   // 한 고객이 상담을 여러 번 받으면 요청도 여러 건이지만 전화할 사람은 한 명이다
   const people = new Set(requests.map((s) => `${s.client_name}|${phoneOf(s)}`)).size
-  const upcoming = home.sessions.filter((s): s is Upcoming => (s.status === 'confirmed' || s.status === 'cancelled') && !!s.scheduled_at && formatKstDate(s.scheduled_at) >= today)
+  const upcoming = home.sessions.filter((s): s is Visit => (s.status === 'confirmed' || s.status === 'cancelled') && !!s.scheduled_at && formatKstDate(s.scheduled_at) >= today)
   return (
     <Box>
       <Typography variant="h5" component="h1">{t('todo.title')}</Typography>
@@ -89,7 +70,7 @@ export default function TodoPage() {
         : <Sub sx={{ py: 1 }}>{t('todo.callEmpty')}</Sub>}
       <Box sx={{ mt: 3.5, mb: 1 }}><H2>{t('todo.upcoming')}</H2></Box>
       {upcoming.length > 0
-        ? <Paper component="ul" sx={{ ...listSx, borderRadius: tokens.radius.card, overflow: 'hidden' }}>{upcoming.map((s) => <UpcomingRow key={s.id} s={s} />)}</Paper>
+        ? <SessionList items={upcoming} />
         : <Sub sx={{ py: 1 }}>{t('todo.upcomingEmpty')}</Sub>}
     </Box>
   )

@@ -61,7 +61,7 @@ async function hqUpdate(id: string, action: string, at: string | null = null, re
   assertEquals(r.error, null)
 }
 const book = async (who: typeof admin, id: string, over: Record<string, unknown> = {}) =>
-  who.rpc('rpc_center_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline', ...over })
+  who.rpc('rpc_center_update_session', { p_session_id: id, p_version: await versionOf(id), p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline', p_reason: null, ...over })
 // 며칠 뒤 오후 7시(한국 시각)
 const slot = (days: number, time = '19:00') => {
   const day = new Date(Date.now() + 9 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10)
@@ -74,16 +74,21 @@ const list = async (who: typeof admin) => {
 }
 const seen = async (who: typeof admin, id: string) => (await list(who)).sessions.find((s) => s.id === id)
 const detail = (who: typeof admin, id: string) => who.rpc('rpc_center_session', { p_session_id: id })
+const missed = (who: typeof admin, id: string) => who.rpc('rpc_center_missed_call', { p_session_id: id })
+const undo = (who: typeof admin, id: string, event: number) => who.rpc('rpc_center_undo_missed_call', { p_session_id: id, p_event_id: event })
+const decline = (who: typeof admin, id: string, reason: string | null) => book(who, id, { p_action: 'decline', p_scheduled_at: null, p_duration_min: null, p_method: null, p_reason: reason })
 const keys = (o: unknown) => Object.keys(o as Record<string, unknown>).sort()
 const code = (r: { error: { message: string } | null }) => r.error?.message
 
 const LIST_BASE = ['client_name', 'duration_min', 'id', 'method', 'scheduled_at', 'seq', 'seq_count', 'status']
-const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'first_contact', 'guardian_name', 'guardian_phone', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
+const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'first_contact', 'guardian_name', 'guardian_phone', 'missed_at', 'missed_calls', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
 const LIST_CONFIRMED = [...LIST_BASE, 'tests_left', 'tests_total'].sort()
 const DETAIL_CANCELLED = [...LIST_BASE, 'version'].sort()
-const DETAIL_COMMON = [...LIST_REQUESTED.filter((k) => k !== 'first_contact'), 'client_birth', 'events', 'tests_locked', 'tests_pending', 'version']
-const DETAIL_REQUESTED = [...DETAIL_COMMON, 'availability', 'first_contact'].sort()
-const DETAIL_CONFIRMED = [...DETAIL_COMMON, 'counsel_field', 'expectation', 'reason', 'tests', 'together'].sort()
+const ONLY_REQUESTED = ['first_contact', 'missed_at', 'missed_calls']
+const DETAIL_COMMON = [...LIST_REQUESTED.filter((k) => !ONLY_REQUESTED.includes(k)), 'client_birth', 'events', 'tests_locked', 'tests_pending', 'version']
+const DETAIL_REQUESTED = [...DETAIL_COMMON, 'availability', ...ONLY_REQUESTED].sort()
+const DETAIL_COMPLETED = [...DETAIL_COMMON, 'counsel_field', 'expectation', 'reason', 'tests', 'together'].sort()
+const DETAIL_CONFIRMED = [...DETAIL_COMPLETED, 'availability'].sort()
 
 Deno.test({
   name: 'counsel 센터 공용 계정',
@@ -136,11 +141,13 @@ Deno.test({
         for (const who of [admin, manager, nobody]) {
           assertEquals(code(await who.rpc('rpc_center_sessions')), 'COUNSEL:FORBIDDEN')
           assertEquals(code(await detail(who, id)), 'COUNSEL:FORBIDDEN')
-          assertEquals(code(await who.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline' })), 'COUNSEL:FORBIDDEN')
+          assertEquals(code(await who.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline', p_reason: null })), 'COUNSEL:FORBIDDEN')
+          assertEquals([code(await missed(who, id)), code(await undo(who, id, 1))], ['COUNSEL:FORBIDDEN', 'COUNSEL:FORBIDDEN'])
         }
         assertEquals((await anon.rpc('rpc_center_sessions')).error?.code, '42501')
         assertEquals((await detail(anon, id)).error?.code, '42501')
-        assertEquals((await anon.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline' })).error?.code, '42501')
+        assertEquals([(await missed(anon, id)).error?.code, (await undo(anon, id, 1)).error?.code], ['42501', '42501'])
+        assertEquals((await anon.rpc('rpc_center_update_session', { p_session_id: id, p_version: 1, p_action: 'confirm', p_scheduled_at: slot(3), p_duration_min: 90, p_method: 'offline', p_reason: null })).error?.code, '42501')
       })
 
       await t.step('요청할 수 없는 회차: 신청서·동의·전화번호가 없으면 배정하지 않고 이유를 돌려준다. 화면 규칙과 같다', async () => {
@@ -171,7 +178,7 @@ Deno.test({
         const d = await detail(one, s.id)
         assertEquals(keys(d.data), DETAIL_REQUESTED)
         assertEquals(d.data.events.map((e: { kind: string; by_center: boolean }) => [e.kind, e.by_center]), [['assigned', false]])
-        assertEquals(keys(d.data.events[0]), ['at', 'by_center', 'id', 'kind', 'to_duration_min', 'to_scheduled_at', 'to_status'])
+        assertEquals(keys(d.data.events[0]), ['at', 'by_center', 'id', 'kind', 'to_duration_min', 'to_method', 'to_scheduled_at', 'to_status'])
         assert(!JSON.stringify([row, d.data]).includes('비밀') && !JSON.stringify([row, d.data]).includes('secret'))
         // 다른 센터에는 없는 건과 똑같이 보인다
         assertEquals(await seen(two, s.id), undefined)
@@ -194,7 +201,7 @@ Deno.test({
         const bad = [
           { p_method: null }, { p_scheduled_at: null }, { p_duration_min: null }, { p_duration_min: 45 }, { p_duration_min: 510 }, { p_scheduled_at: slot(3, '23:00') }, { p_method: 'phone' }, { p_scheduled_at: slot(-1) }, { p_scheduled_at: slot(400) }, { p_scheduled_at: 'infinity' },
           { p_scheduled_at: slot(3, '19:15') }, { p_scheduled_at: slot(3, '19:00').replace(':00+', ':01+') },
-          { p_action: 'cancel' }, { p_action: 'complete' }, { p_action: 'unable' }, { p_action: 'reschedule' }, { p_action: null },
+          { p_action: 'cancel' }, { p_action: 'complete' }, { p_action: 'unable' }, { p_action: null },
         ]
         for (const over of bad) assertEquals(code(await book(one, s.id, over)), 'COUNSEL:INVALID_INPUT', JSON.stringify(over))
         for (const p_version of [99, null]) assertEquals(code(await book(one, s.id, { p_version })), 'COUNSEL:VERSION_CONFLICT')
@@ -218,6 +225,86 @@ Deno.test({
         assertEquals((await sql`select count(*)::int as n from counsel.session_events where session_id = ${s.id} and to_status = 'confirmed'`)[0].n, 1)
       })
 
+      await t.step('안 받으셨어요: 지금 요청에서 전화한 횟수가 쌓이고, 잘못 누른 것은 한 번만 되돌린다. 회차의 상태와 version 은 그대로다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        const calls = async (who = one) => { const [row, d] = [await seen(who, s.id), (await detail(who, s.id)).data]; return [row!.missed_calls, d.missed_calls, row!.missed_at === d.missed_at && row!.missed_at !== null] }
+        const version = await versionOf(s.id)
+        assertEquals((await calls()).slice(0, 2), [0, 0])
+        const first = (await missed(one, s.id)).data as number
+        const second = (await missed(one, s.id)).data as number
+        assertEquals(await calls(), [2, 2, true])
+        assertEquals([(await undo(one, s.id, second)).error, (await undo(one, s.id, second)).error], [null, null])
+        assertEquals(await calls(), [1, 1, true])
+        // 되돌린 전화는 센터의 기록에서 사라지고, 인싸이트의 기록에는 되돌린 것까지 남는다
+        assertEquals((await detail(one, s.id)).data.events.map((e: { kind: string }) => e.kind), ['missed_call', 'assigned'])
+        const hq = await manager.from('session_events').select('kind, undo_of').eq('session_id', s.id).order('id')
+        assertEquals(hq.data!.map((e) => [e.kind, e.undo_of]), [['created', null], ['assigned', null], ['missed_call', null], ['missed_call', null], ['call_undone', second]])
+        assertEquals([await versionOf(s.id), (await sql`select status from counsel.sessions where id = ${s.id}`)[0].status], [version, 'requested'])
+        // 다른 센터는 남기지도 되돌리지도 못하고, 전화 기록이 아닌 것은 되돌릴 수 없다
+        const [assigned] = await sql<{ id: number }[]>`select id from counsel.session_events where session_id = ${s.id} and kind = 'assigned'`
+        for (const r of [await missed(two, s.id), await undo(two, s.id, first), await undo(one, s.id, assigned.id), await undo(one, s.id, 0)]) assertEquals(code(r), 'COUNSEL:NOT_FOUND')
+        // 다른 센터로 넘기면 그 센터는 0부터 세고, 앞 센터가 전화한 일은 모른다
+        await assign(manager, [s.id], B)
+        assertEquals((await calls(two)).slice(0, 2), [0, 0])
+        assertEquals((await detail(two, s.id)).data.events.length, 1)
+        assertEquals(code(await undo(two, s.id, first)), 'COUNSEL:NOT_FOUND')
+        // 확정한 뒤에는 남기지 않는다
+        assertEquals((await book(two, s.id)).error, null)
+        assertEquals(code(await missed(two, s.id)), 'COUNSEL:INVALID_TRANSITION')
+      })
+
+      await t.step('맡기 어려워요: 이유를 꼭 받고, 보내면 그 센터에서 바로 사라지며 인싸이트에는 이유가 보인다. 확정한 뒤에는 할 수 없다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        for (const reason of [null, '', '  ']) assertEquals(code(await decline(one, s.id, reason)), 'COUNSEL:INVALID_INPUT', JSON.stringify(reason))
+        assertEquals(code(await decline(two, s.id, '이유')), 'COUNSEL:NOT_FOUND')
+        assertEquals(code(await book(one, s.id, { p_action: 'decline', p_version: 99, p_reason: '이유' })), 'COUNSEL:VERSION_CONFLICT')
+        assertEquals((await decline(one, s.id, '맡을 상담사가 없어요')).error, null)
+        assertEquals([await seen(one, s.id), code(await detail(one, s.id)), code(await book(one, s.id))], [undefined, 'COUNSEL:NOT_FOUND', 'COUNSEL:NOT_FOUND'])
+        assertEquals((await sql`select status from counsel.sessions where id = ${s.id}`)[0].status, 'unable')
+        const ev = await manager.from('session_events').select('to_status, note, actor').eq('session_id', s.id).order('id', { ascending: false }).limit(1).single()
+        assertEquals([ev.data!.to_status, ev.data!.note, ev.data!.actor], ['unable', '맡을 상담사가 없어요', (await one.auth.getUser()).data.user!.id])
+        // 다른 센터에 다시 요청할 수 있고, 앞 센터가 돌려보낸 이유는 보이지 않는다
+        assertEquals((await assign(manager, [s.id], B)).data.assigned, 1)
+        assert(!JSON.stringify((await detail(two, s.id)).data).includes('맡을 상담사가 없어요'))
+        assertEquals((await book(two, s.id)).error, null)
+        assertEquals(code(await decline(two, s.id, '이유')), 'COUNSEL:INVALID_TRANSITION')
+      })
+
+      await t.step('예약 변경: 확정한 상담의 일시·길이·방식을 이유와 함께 바꾸고, 인싸이트에 바로 보인다. 규칙은 확정과 같다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        const move = (who: typeof admin, over: Record<string, unknown> = {}) => book(who, s.id, { p_action: 'reschedule', p_scheduled_at: slot(5, '20:30'), p_duration_min: 60, p_method: 'online', p_reason: '고객이 원해서', ...over })
+        assertEquals(code(await move(one)), 'COUNSEL:INVALID_TRANSITION')
+        assertEquals((await book(one, s.id)).error, null)
+        for (const over of [{ p_reason: null }, { p_reason: ' ' }, { p_scheduled_at: slot(-1) }, { p_scheduled_at: slot(3, '19:15') }, { p_scheduled_at: slot(3, '23:30') }, { p_duration_min: 45 }, { p_duration_min: null }, { p_method: null }]) {
+          assertEquals(code(await move(one, over)), 'COUNSEL:INVALID_INPUT', JSON.stringify(over))
+        }
+        assertEquals([code(await move(one, { p_version: 1 })), code(await move(two))], ['COUNSEL:VERSION_CONFLICT', 'COUNSEL:NOT_FOUND'])
+        assertEquals((await move(one)).data, await versionOf(s.id))
+        const hq = await manager.from('sessions').select('status, scheduled_at, duration_min, method').eq('id', s.id).single()
+        assertEquals([hq.data!.status, Date.parse(hq.data!.scheduled_at), hq.data!.duration_min, hq.data!.method], ['confirmed', Date.parse(slot(5, '20:30')), 60, 'online'])
+        const ev = await manager.from('session_events').select('kind, note').eq('session_id', s.id).order('id', { ascending: false }).limit(1).single()
+        assertEquals([ev.data!.kind, ev.data!.note], ['rescheduled', '고객이 원해서'])
+        assertEquals((await detail(one, s.id)).data.events.map((e: { kind: string; by_center: boolean }) => [e.kind, e.by_center]), [['rescheduled', true], ['status_changed', true], ['assigned', false]])
+        // 방식만 바꿔도 무엇에서 무엇으로 바뀌었는지 양쪽 기록에 남는다
+        assertEquals((await move(one, { p_method: 'offline' })).error, null)
+        const last = await manager.from('session_events').select('from_method, to_method').eq('session_id', s.id).order('id', { ascending: false }).limit(1).single()
+        assertEquals(last.data, { from_method: 'online', to_method: 'offline' })
+        assertEquals((await detail(one, s.id)).data.events.map((e: { to_method: string | null }) => e.to_method), ['offline', 'online', 'offline', null])
+      })
+
+      await t.step('예약 변경: 인싸이트가 정각이나 30분이 아닌 시각에 잡은 상담도, 시각을 그대로 두면 길이와 방식을 바꿀 수 있다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        await hqUpdate(s.id, 'confirm', slot(3, '15:20'))
+        const move = (over: Record<string, unknown>) => book(one, s.id, { p_action: 'reschedule', p_scheduled_at: slot(3, '15:20'), p_duration_min: 60, p_method: 'online', p_reason: '고객이 원해서', ...over })
+        assertEquals((await move({})).error, null)
+        assertEquals((await move({ p_duration_min: 90 })).error, null)
+        assertEquals(code(await move({ p_scheduled_at: slot(3, '15:50') })), 'COUNSEL:INVALID_INPUT')
+      })
+
       await t.step('확정 뒤: 신청 이유·기대·주제와 검사 상태가 열리고, 약물·유입·본사 메모·결과지는 여전히 없다', async () => {
         const s = await create()
         await sql`insert into counsel.purchase_tests (purchase_id, source_ref, test_name, unit_no, exam_status, respondent_name, result_url) values
@@ -237,9 +324,9 @@ Deno.test({
         assertEquals(d.events.map((e: { to_status: string; by_center: boolean }) => [e.to_status, e.by_center]), [['confirmed', true], ['requested', false]])
         const text = JSON.stringify(d)
         for (const no of ['비밀약물', '비밀유입', '비밀본사메모', '비밀거주지', '비밀학교', '비밀경험', '비밀요청', '비밀검사옵션', '비밀상담옵션', '비밀응시자', 'secret']) assert(!text.includes(no), no)
-        // 상담 완료 뒤에도 같은 칸을 본다
+        // 상담 완료 뒤에도 같은 내용을 본다. 더 바꿀 일이 없으므로 가능한 때만 빠진다
         await hqUpdate(s.id, 'complete')
-        assertEquals(keys((await detail(one, s.id)).data), DETAIL_CONFIRMED)
+        assertEquals(keys((await detail(one, s.id)).data), DETAIL_COMPLETED)
         assertEquals(code(await detail(two, s.id)), 'COUNSEL:NOT_FOUND')
       })
 

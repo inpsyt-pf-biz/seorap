@@ -17,6 +17,7 @@ import PurchaseDetailPage from './pages/admin/counsel/PurchaseDetailPage'
 import PurchaseFormPage from './pages/admin/counsel/PurchaseFormPage'
 import PurchasesListPage from './pages/admin/counsel/PurchasesListPage'
 import CenterShell from './pages/center/CenterShell'
+import ListPage from './pages/center/ListPage'
 import SessionPage from './pages/center/SessionPage'
 import TodoPage from './pages/center/TodoPage'
 import { hasCap, isCenter, isHq, useSession, type SessionState } from './shell/session'
@@ -74,6 +75,7 @@ export default function App() {
       </Route>
       <Route path="/center" element={<Require allow={isCenter}><CenterShell /></Require>}>
         <Route index element={<TodoPage />} />
+        <Route path="list" element={<ListPage />} />
         <Route path="sessions/:id" element={<SessionPage />} />
       </Route>
       <Route path="*" element={<Home />} />
