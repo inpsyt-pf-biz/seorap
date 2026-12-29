@@ -1,5 +1,7 @@
 import type { CounselFormResponse, CounselSubmitResponse } from '../../_shared/core/apiTypes.ts'
 import { checkAnswers, hasProviders, ledgerConsents, splitAnswers, withProviders, type Answers } from '../../_shared/core/counselForm.ts'
+import { formatPhone } from '../../_shared/core/phone.ts'
+import { decrypt } from '../../_shared/crypto.ts'
 import { counsel, counselItems, type CounselItem } from '../lib/counsel.ts'
 import { db, must } from '../lib/db.ts'
 import { logEvent } from '../lib/events.ts'
@@ -26,6 +28,12 @@ async function myCounselItem(sess: Session, orderId: unknown): Promise<CounselIt
   const [item] = await counselItems([orderId])
   if (!item) throw new ApiError('CONFLICT', { reason: 'no_counsel' })
   return item
+}
+
+// 센터가 예약을 잡으려고 전화할 번호. 신청서에서는 묻지 않고 서랍이 받는 사람에게 문자를 보내던 번호를 넘긴다
+async function phoneOf(recipientId: string): Promise<string> {
+  const r = must(await db().from('recipients').select('phone_enc').eq('id', recipientId).single(), 'counsel phone read') as { phone_enc: string }
+  return formatPhone(await decrypt('A', r.phone_enc))
 }
 
 async function formOf(item: CounselItem, s: Settings) {
@@ -72,7 +80,7 @@ export async function counselSubmit(req: Request): Promise<Response> {
   const ledger = await counsel(s).submit({
     naver_product_order_id: item.naverProductOrderId, external_order_id: item.externalOrderId, manage_code: item.manageCode!,
     product_name: item.productName, template_id: form.templateId, template_version: form.version, submitted_at: new Date().toISOString(),
-    application: { ...split.standard, ...split.sensitive, ...ledgerConsents(split.consents) },
+    application: { client_phone: await phoneOf(sess.recipientId), ...split.standard, ...split.sensitive, ...ledgerConsents(split.consents) },
     extra: split.extra, sensitive_extra: split.sensitiveExtra, consents: withProviders(split.consents, form.providers, hasProviders(form.definition)),
   })
 

@@ -62,6 +62,8 @@ export function mockCounsel(): CounselAdapter {
     },
     async submit(s) {
       if (s.manage_code === 'MOCK-FAIL') throw new Error('mock counsel submit failed')
+      // 번호가 없으면 센터가 전화할 수 없다. 서랍이 빠뜨리면 시험이 실패하게 막는다
+      if (!/^01\d-\d{3,4}-\d{4}$/.test(String(s.application.client_phone ?? ''))) throw new Error('mock counsel submit: client_phone missing')
       return { purchaseId: crypto.randomUUID(), created: true }
     },
     // 그 밖의 구매 건은 센터 배정 전(대기)
