@@ -24,16 +24,25 @@ export default function DayCalendar({ value, onChange, min, max, empty, disabled
   // 아직 고르지 않았을 때 달력 위에 보이는 말
   empty: string; disabled?: boolean
 }) {
-  const [month, setMonth] = useState(() => (value && value >= min && value <= max ? value : min).slice(0, 7))
+  const [seen, setMonth] = useState(() => (value && value >= min && value <= max ? value : min).slice(0, 7))
+  // 띄워 둔 채 달이 바뀌면 고를 수 있는 달로 따라간다
+  const month = seen < min.slice(0, 7) ? min.slice(0, 7) : seen
   const [y, m] = month.split('-').map(Number)
   const blanks = new Date(Date.UTC(y, m - 1, 1)).getUTCDay()
   const days = Array.from({ length: new Date(Date.UTC(y, m, 0)).getUTCDate() }, (_, i) => `${month}-${p2(i + 1)}`)
   return (
     <Box sx={{ bgcolor: tokens.surface[0], border: `1px solid ${tokens.surface[200]}`, borderRadius: tokens.radius.card, p: 1.5 }}>
-      <Box role="status" sx={{
-        px: 1.5, py: 1, borderRadius: tokens.radius.control, bgcolor: tokens.teal[50],
-        ...(value ? { fontWeight: 700, color: tokens.teal[900] } : { fontSize: 14, lineHeight: '24px', color: tokens.text.secondary }),
-      }}>{value ? dayLabel(value) : empty}</Box>
+      <Stack direction="row" sx={{ alignItems: 'center', borderRadius: tokens.radius.control, bgcolor: tokens.teal[50] }}>
+        <Box role="status" sx={{
+          flex: 1, px: 1.5, py: 1,
+          ...(value ? { fontWeight: 700, color: tokens.teal[900] } : { fontSize: 14, lineHeight: '24px', color: tokens.text.secondary }),
+        }}>{value ? dayLabel(value) : empty}</Box>
+        {value && !disabled && (
+          <ButtonBase onClick={() => onChange(undefined)} sx={{ minHeight: 40, px: 1.5, borderRadius: tokens.radius.control, fontFamily: 'inherit', fontSize: 14, fontWeight: 600, color: tokens.teal[700] }}>
+            {t('form.calendar.clear')}
+          </ButtonBase>
+        )}
+      </Stack>
       <Stack direction="row" sx={{ alignItems: 'center', pl: 0.5, mt: 0.5 }}>
         <Typography aria-live="polite" sx={{ flex: 1, fontSize: 15, fontWeight: 700 }}>{t('form.calendar.month', { y, m })}</Typography>
         <IconButton aria-label={t('form.calendar.prev')} disabled={month <= min.slice(0, 7)} onClick={() => setMonth(shift(month, -1))}><Arrow d="M15 5l-7 7 7 7" /></IconButton>

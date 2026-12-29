@@ -301,14 +301,15 @@ export type CenterContact = { client_phone: string | null; guardian_name: string
 type CenterRequest = CenterContact & {
   submitted_at: string; product_name: string | null; preferred_schedule: string | null; preferred_method: string | null; note: string | null
 }
-export type CenterRequested = CenterItemBase & CenterRequest & { status: 'requested' }
+// first_contact: 신청한 고객에게 처음 연락하는 건. 다음 회차와 한 번 확정했다가 다시 배정한 건은 아니다
+export type CenterRequested = CenterItemBase & CenterRequest & { status: 'requested'; first_contact: boolean }
 export type CenterBooked = CenterItemBase & { status: 'confirmed' | 'completed'; tests_total: number; tests_left: number }
 export type CenterItem = CenterRequested | CenterBooked | (CenterItemBase & { status: 'cancelled' })
 export type CenterHome = { center: CenterInfo; hq_phone: string | null; sessions: CenterItem[] }
 
 export type CenterEvent = { id: number; at: string; kind: SessionEvent['kind']; to_status: string | null; to_scheduled_at: string | null; by_center: boolean }
 type CenterVisitBase = CenterItemBase & CenterRequest & { version: number; client_birth: string | null; tests_pending: boolean; tests_locked: boolean; events: CenterEvent[] }
-export type CenterRequestDetail = CenterVisitBase & { status: 'requested'; availability: LedgerAvailability | null }
+export type CenterRequestDetail = CenterVisitBase & { status: 'requested'; first_contact: boolean; availability: LedgerAvailability | null }
 export type CenterBookedDetail = CenterVisitBase & {
   status: 'confirmed' | 'completed'; reason: string | null; expectation: string | null; counsel_field: string | null; together: string | null
   tests: Pick<PurchaseTest, 'test_name' | 'unit_no' | 'exam_status'>[]

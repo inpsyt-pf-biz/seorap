@@ -19,13 +19,14 @@ type Props = { session: CenterRequestDetail; onConfirmed: () => Promise<void>; o
 
 // 고객과 통화하면서 시간을 정하는 화면. 왼쪽에 전화할 때 볼 것, 오른쪽에 한 주 시간표
 export default function BookingView({ session: s, onConfirmed, onReload }: Props) {
-  const { home } = useCenterHome()
+  const { home, reload } = useCenterHome()
   const wishDay = (s.seq === 1 && s.availability?.wish_date) || null
   const [week, setWeek] = useState(() => firstWeek(new Date(), wishDay ?? s.availability?.start_date))
   const [pick, setPick] = useState<Pick | null>(null)
   const [method, setMethod] = useState<SessionMethod | ''>(() => methodFromPreference(s.preferred_method))
   const [asking, setAsking] = useState(false)
-  const booked = home.sessions.flatMap((x) => (x.status === 'confirmed' && x.scheduled_at ? [{ id: x.id, name: x.client_name ?? t('center.empty'), scheduledAt: x.scheduled_at }] : []))
+  // 확정한 직후 목록이 먼저 새로 읽혀도 자기 자신과 겹친다고 하지 않게 이 건은 뺀다
+  const booked = home.sessions.flatMap((x) => (x.id !== s.id && x.status === 'confirmed' && x.scheduled_at ? [{ id: x.id, name: x.client_name ?? t('center.empty'), scheduledAt: x.scheduled_at }] : []))
   const at = pick ? slotIso(pick.day, pick.minutes) : null
   const ready = !!at && !!method
   const { available, call, wish } = splitSchedule(s.preferred_schedule, s.preferred_method, s.seq)
@@ -86,7 +87,7 @@ export default function BookingView({ session: s, onConfirmed, onReload }: Props
         </Box>
       </Stack>
       {asking && at && method && (
-        <ConfirmBookingDialog session={s} center={home.center} scheduledAt={at} method={method} booked={booked} free={free} onClose={() => setAsking(false)} onDone={onConfirmed} onReload={onReload} />
+        <ConfirmBookingDialog session={s} center={home.center} scheduledAt={at} method={method} booked={booked} free={free} onCheck={reload} onClose={() => setAsking(false)} onDone={onConfirmed} onReload={onReload} />
       )}
     </Stack>
   )

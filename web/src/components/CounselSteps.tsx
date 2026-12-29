@@ -211,6 +211,7 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
     const s = buildSteps(def, value)
     setCur(first.type === 'consent' && first.consentKind !== 'sensitive' ? 'start' : stepOf(s, first.id, errors[first.id]))
     show(errors[first.id])
+    if (errors[first.id] === 'past_date') setBackToReview(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errors])
 
@@ -284,6 +285,8 @@ export default function CounselSteps({ definition: def, value, onChange, onSubmi
     if (first) {
       setCur(isStartConsent(first) ? 'start' : stepOf(buildSteps(def, ans), first.id, problems[first.id]))
       show(problems[first.id]); setStartErr(isStartConsent(first))
+      // 답을 다 채운 뒤이므로, 날짜만 다시 고르면 확인 화면으로 돌아온다
+      if (problems[first.id] === 'past_date') setBackToReview(true)
       return
     }
     if (!preview) onSubmit(ans)

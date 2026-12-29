@@ -284,10 +284,33 @@ describe('희망 상담일 (개발 계획 2단계)', () => {
     expect(onSubmit).not.toHaveBeenCalled()
     await click('12월 31일(목)')
     expect(screen.queryByRole('alert')).toBeNull()
+    // 나머지는 이미 답했으므로 바로 확인 화면으로 돌아온다
     await click(t('steps.next'))
-    await click('평일 저녁')
+    await screen.findByText(t('steps.review.title'))
     await click(t('steps.submit'))
     expect(onSubmit).toHaveBeenCalledWith({ when: { cells: ['weekday|evening'], wishDate: '2026-12-31', method: '대면', contactTime: '평일 저녁' } })
+  })
+
+  it('고른 날은 지우기 버튼으로도 비울 수 있다', async () => {
+    open()
+    await toCalendar()
+    expect(screen.queryByRole('button', { name: t('form.calendar.clear') })).toBeNull()
+    await click('12월 30일(수)')
+    await click(t('form.calendar.clear'))
+    expect(screen.getByRole('status').textContent).toBe(t('form.avail.wishNone'))
+    expect(screen.getByRole('button', { name: t('steps.skip') })).toBeTruthy()
+  })
+
+  it('달력을 띄워 둔 채 달이 바뀌면 고를 수 있는 달을 보인다', async () => {
+    vi.setSystemTime(new Date('2026-12-30T10:00:00+09:00'))
+    open()
+    await toCalendar()
+    await click('12월 31일(목)')
+    vi.setSystemTime(new Date('2026-12-31T10:00:00+09:00'))
+    await click(t('steps.next'))
+    expect(screen.getByRole('alert').textContent).toBe(t('form.error.past_date'))
+    expect(screen.getByText('2027년 1월')).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: t('form.calendar.prev') }).disabled).toBe(true)
   })
 
   it('달력 화면을 띄워 둔 채 날이 지났으면 비우고, 고르지 않고 넘어갈 수 있다', async () => {

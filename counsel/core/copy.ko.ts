@@ -766,6 +766,8 @@ export const copy = {
   'forms.edit.avail.days': '요일',
   'forms.edit.avail.slots': '시간대',
   'forms.edit.avail.slotsHelp': '배지 하나에 이름과 시간을 띄어 써 주세요 (예: 오전 9~12시)',
+  'forms.edit.avail.unread': '센터 시간표에 칠할 수 없는 배지가 있어요: {list}. 요일은 "평일"이나 "월·수·금"처럼, 시간대는 "오후 1~5시"처럼 적어 주세요',
+  'forms.edit.avail.unlinked': '희망 일정에 연결해야 상담센터에 보여요',
   'forms.edit.avail.askStart': '시작 희망일 묻기',
   'forms.edit.avail.start': '시작 희망일 질문',
   'forms.edit.avail.askWish': '희망 상담일을 달력으로 묻기',

@@ -9,9 +9,10 @@ import CounselSteps from '@seorap-web/components/CounselSteps'
 import { tokens as seorapTokens } from '@seorap-web/theme/seorap'
 import {
   type Answers, type AvailabilityConfig, type AvailabilityHelp, type AvailabilityLabel, type FieldType, type FormDefinition, type FormField, type Provider,
-  DEFAULT_AVAILABILITY, checkDefinition, takesAnswer,
+  DEFAULT_AVAILABILITY, checkDefinition, fitAnswers, takesAnswer,
 } from '@seorap-core/counselForm.ts'
 import { t as seorapT } from '@seorap-core/copy.ko.ts'
+import { hoursOf, kstToday, weekdaysOf } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import {
@@ -84,6 +85,8 @@ function AvailabilityEditor({ a, readOnly, onChange }: {
       slotProps={{ inputLabel: { shrink: true } }}
       onChange={(e) => set({ helps: { ...a.helps, [k]: e.target.value || undefined } })} />
   )
+  // 센터 시간표에 옮길 수 없는 배지. 게시는 막지 않고 알려만 준다
+  const unread = [...a.days.filter((d) => d.label.trim() && !weekdaysOf(d.label)).map((d) => d.label), ...a.slots.filter((s) => slotText(s).trim() && !hoursOf(s.label, s.hours)).map(slotText)]
   return (
     <Stack spacing={2} sx={{ p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
       <Typography variant="subtitle2">{t('forms.edit.avail.title')}</Typography>
@@ -92,6 +95,7 @@ function AvailabilityEditor({ a, readOnly, onChange }: {
         toText={(d) => d.label} fromText={(v) => ({ label: v })} onChange={(days) => set({ days })} />
       <RowChips label={t('forms.edit.avail.slots')} help={t('forms.edit.avail.slotsHelp')} rows={a.slots} prefix="s" readOnly={readOnly}
         toText={slotText} fromText={parseSlot} onChange={(slots) => set({ slots })} />
+      {unread.length > 0 && <Alert severity="info">{t('forms.edit.avail.unread', { list: unread.join(', ') })}</Alert>}
       <FormControlLabel label={t('forms.edit.avail.askStart')} disabled={readOnly}
         control={<Switch checked={a.askStartDate} onChange={(e) => set({ askStartDate: e.target.checked })} />} />
       {a.askStartDate && labelField('start')}
@@ -169,6 +173,7 @@ function FieldCard({ f, index, count, readOnly, earlier, onChange, onMove, onRem
                     control={<Switch checked={!!f.sensitive} onChange={(e) => set({ sensitive: e.target.checked })} />} />
                 </Tooltip>
                 <TextField size="small" select label={t('forms.edit.mapsTo')} value={f.mapsTo ?? ''} disabled={readOnly} sx={{ minWidth: 220 }}
+                  helperText={f.type === 'availability' && f.mapsTo !== 'preferred_schedule' ? t('forms.edit.avail.unlinked') : undefined}
                   onChange={(e) => set({ mapsTo: (e.target.value || null) as FormField['mapsTo'] })}>
                   <MenuItem value="">{t('forms.edit.mapsToNone')}</MenuItem>
                   {STANDARD_FIELDS.map((s) => <MenuItem key={s} value={s}>{t(standardFieldLabel(s))}</MenuItem>)}
@@ -221,6 +226,8 @@ export default function FormEditPage() {
   if (error && !tpl) return <ErrorBox message={formErrorText(error)} />
   if (!tpl || !draft) return <Loading />
 
+  // 고른 뒤에 없앤 질문이나 배지의 답은 미리보기에 넘기지 않는다. 남아 있으면 지울 곳이 없어 더 넘어가지 못한다
+  const shown = fitAnswers(draft, preview, kstToday(new Date()))
   const change = (next: FormDefinition) => { setDraft(next); setDirty(true) }
   const setField = (i: number, f: FormField) => change({ ...draft, fields: draft.fields.map((x, j) => (j === i ? f : x)) })
 
@@ -320,8 +327,8 @@ export default function FormEditPage() {
           <Paper variant="outlined" sx={{ p: 2, maxHeight: { lg: 'calc(100vh - 120px)' }, overflowY: 'auto', bgcolor: seorapTokens.surface.page }}>
             <Paper sx={{ p: 2 }}>
               {previewSteps
-                ? <CounselSteps definition={draft} value={preview} onChange={setPreview} onSubmit={() => {}} providers={providers} preview minHeight={560} />
-                : <CounselForm definition={draft} value={preview} onChange={setPreview} providers={providers} />}
+                ? <CounselSteps definition={draft} value={shown} onChange={setPreview} onSubmit={() => {}} providers={providers} preview minHeight={560} />
+                : <CounselForm definition={draft} value={shown} onChange={setPreview} providers={providers} />}
             </Paper>
           </Paper>
         </Box>

@@ -78,11 +78,11 @@ const keys = (o: unknown) => Object.keys(o as Record<string, unknown>).sort()
 const code = (r: { error: { message: string } | null }) => r.error?.message
 
 const LIST_BASE = ['client_name', 'id', 'method', 'scheduled_at', 'seq', 'seq_count', 'status']
-const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'guardian_name', 'guardian_phone', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
+const LIST_REQUESTED = [...LIST_BASE, 'client_phone', 'first_contact', 'guardian_name', 'guardian_phone', 'note', 'preferred_method', 'preferred_schedule', 'product_name', 'submitted_at'].sort()
 const LIST_CONFIRMED = [...LIST_BASE, 'tests_left', 'tests_total'].sort()
 const DETAIL_CANCELLED = [...LIST_BASE, 'version'].sort()
-const DETAIL_COMMON = [...LIST_REQUESTED, 'client_birth', 'events', 'tests_locked', 'tests_pending', 'version']
-const DETAIL_REQUESTED = [...DETAIL_COMMON, 'availability'].sort()
+const DETAIL_COMMON = [...LIST_REQUESTED.filter((k) => k !== 'first_contact'), 'client_birth', 'events', 'tests_locked', 'tests_pending', 'version']
+const DETAIL_REQUESTED = [...DETAIL_COMMON, 'availability', 'first_contact'].sort()
 const DETAIL_CONFIRMED = [...DETAIL_COMMON, 'counsel_field', 'expectation', 'reason', 'tests', 'together'].sort()
 
 Deno.test({
@@ -254,6 +254,9 @@ Deno.test({
         const first = (await detail(one, s.id)).data
         assertEquals([first.tests_pending, first.tests_locked], [true, true])
         assertEquals(first.availability, availability)
+        // 연락 기한은 처음 연락하는 건에만 보인다. 목록과 상세가 같은 답을 한다
+        const newContact = async (s1: typeof one, id: string) => [(await seen(s1, id))!.first_contact, (await detail(s1, id)).data.first_contact]
+        assertEquals(await newContact(one, s.id), [true, true])
         assert(!/소통|연애 2년|비밀채널/.test(JSON.stringify(first)))
         // 검사를 모두 마쳤으면 할 것도, 열 것도 없다
         await sql`insert into counsel.purchase_tests (purchase_id, source_ref, test_name, unit_no, exam_status) values (${s.purchase_id}, ${`t3:${s.id}:1`}, '시험검사', 1, 'completed')`
@@ -263,6 +266,7 @@ Deno.test({
         const [next] = await sql<{ id: string }[]>`insert into counsel.sessions (purchase_id, seq) values (${s.purchase_id}, 2) returning id`
         await assign(manager, [next.id], A)
         assertEquals(await tests(next.id), [true, true])
+        assertEquals(await newContact(one, next.id), [false, false])
         assertEquals((await book(one, s.id)).error, null)
         assertEquals(await tests(next.id), [true, false])
         const d = (await detail(one, s.id)).data
@@ -273,6 +277,7 @@ Deno.test({
         await assign(manager, [s.id], B)
         const moved = (await detail(two, s.id)).data
         assertEquals([moved.tests_pending, moved.tests_locked, 'together' in moved], [true, false, false])
+        assertEquals(await newContact(two, s.id), [false, false])
       })
 
       await t.step('다른 센터로 넘기면 이전 센터에서 바로 사라지고, 새 센터에는 이전 센터의 이름·남긴 말·사유가 없다', async () => {
@@ -288,6 +293,8 @@ Deno.test({
         await assign(manager, [s.id], A, '다시보낸말')
         const again = (await detail(one, s.id)).data
         assertEquals([again.note, again.events.length], ['다시보낸말', 1])
+        // 한 번도 확정되지 않았으면 센터가 바뀌어도 처음 연락하는 건이다
+        assertEquals(again.first_contact, true)
         const text = JSON.stringify([d, again])
         for (const no of ['첫번째센터에남긴말', '두번째센터의사유', B]) assert(!text.includes(no), no)
         assert(!JSON.stringify(again).includes(account('center2').name))

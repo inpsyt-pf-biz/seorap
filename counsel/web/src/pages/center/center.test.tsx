@@ -14,7 +14,7 @@ vi.mock('../../lib/supabase', () => ({ supabase: {} }))
 
 const NOW = new Date('2026-12-29T10:00:00+09:00')
 const request = {
-  id: 'r1', seq: 1, seq_count: 1, status: 'requested' as const, client_name: '김서연', scheduled_at: null, method: null,
+  id: 'r1', seq: 1, seq_count: 1, status: 'requested' as const, first_contact: true, client_name: '김서연', scheduled_at: null, method: null,
   client_phone: '010-0000-2841', guardian_name: null, guardian_phone: null, submitted_at: '2026-12-28T21:14:00+09:00', product_name: 'STS 커플 기질검사',
   preferred_schedule: '평일 저녁', preferred_method: '대면', note: '주차가 되는지 물어보셨어요',
 }
@@ -56,6 +56,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 const cell = (name: string) => screen.getByRole('button', { name })
+// 확인 창은 잡힌 상담을 새로 읽은 뒤에 확정할 수 있다
+async function submit() {
+  const b = await screen.findByRole<HTMLButtonElement>('button', { name: '확정하고 공유하기' })
+  await waitFor(() => expect(b.disabled).toBe(false))
+  fireEvent.click(b)
+}
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
 async function pickSeven() {
   await screen.findByText('정한 시간을 눌러 주세요')
@@ -114,7 +120,7 @@ describe('할 일', () => {
   })
   it('언제까지 연락해야 하는지와 희망일을 보이고, 기한이 지났으면 지났다고 알린다. 다음 회차는 신청한 날을 보인다', async () => {
     const late = { ...request, id: 'r2', client_name: '늦은고객', submitted_at: '2026-12-10T10:00:00+09:00' }
-    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [{ ...request, preferred_schedule: wished.preferred_schedule }, late, { ...late, id: 'r3', client_name: '두번째', seq: 2, seq_count: 2 }] }))
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [{ ...request, preferred_schedule: wished.preferred_schedule }, late, { ...late, id: 'r3', client_name: '두번째', seq: 2, seq_count: 2, first_contact: false }] }))
     open('/center')
     const card = (name: string) => within(screen.getByRole('heading', { name }).closest('li')!)
     await screen.findByText('늦은고객')
@@ -167,7 +173,7 @@ describe('시간 정하기', () => {
     const dialog = within(await screen.findByRole('dialog'))
     for (const text of ['검사는 1월 3일(일)까지 마쳐 주세요', '날짜를 바꾸려면 1월 5일(화) 오후 4시까지 센터로 전화해 주세요', '저희 센터 주소는 서울 가상구 1입니다']) expect(dialog.getByText(text)).toBeTruthy()
     vi.mocked(getCenterSession).mockResolvedValue(confirmed)
-    fireEvent.click(dialog.getByRole('button', { name: '확정하고 공유하기' }))
+    await submit()
     expect(await screen.findByText('예약을 확정했어요. 인싸이트에도 바로 공유됐어요')).toBeTruthy()
     expect(confirmCenterSession).toHaveBeenCalledWith('r1', 2, '2027-01-06T19:00:00+09:00', 'offline')
     expect(screen.getByText('대면, 인싸이트에 공유했어요')).toBeTruthy()
@@ -182,7 +188,7 @@ describe('시간 정하기', () => {
     await pickSeven()
     fireEvent.click(button('확정하기'))
     vi.mocked(getCenterSession).mockRejectedValueOnce(new Error('network')).mockResolvedValue(confirmed)
-    fireEvent.click(await screen.findByRole('button', { name: '확정하고 공유하기' }))
+    await submit()
     expect(await screen.findByText('예약은 확정됐어요. 내용을 불러오지 못했으니 새로 불러와 주세요')).toBeTruthy()
     fireEvent.click(button('새로 불러오기'))
     expect(await screen.findByText('예약을 확정했어요. 인싸이트에도 바로 공유됐어요')).toBeTruthy()
@@ -225,7 +231,7 @@ describe('시간 정하기', () => {
     expect(within(await screen.findByRole('dialog')).queryByText(/맞나요/)).toBeNull()
   })
   it('다음 회차 요청에는 첫 상담으로 고른 희망일을 보이지 않고, 가능한 때만 칠한다', async () => {
-    vi.mocked(getCenterSession).mockResolvedValue({ ...wished, seq: 2, seq_count: 2 })
+    vi.mocked(getCenterSession).mockResolvedValue({ ...wished, seq: 2, seq_count: 2, first_contact: false })
     open('/center/sessions/r1')
     expect(await screen.findByText('12월 28일~1월 3일')).toBeTruthy()
     fireEvent.click(button('다음 주'))
@@ -244,8 +250,50 @@ describe('시간 정하기', () => {
     fireEvent.click(button('확정하기'))
     const dialog = within(await screen.findByRole('dialog'))
     for (const text of ['이 시간에 박지호 님 상담이 이미 있어요.', '고객이 가능하다고 한 때와도 달라요. 통화에서 정한 시간이 맞나요?']) expect(dialog.getByText(text)).toBeTruthy()
-    fireEvent.click(dialog.getByRole('button', { name: '확정하고 공유하기' }))
+    expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBe(dialog.getByText(/박지호/).parentElement!.id)
+    await submit()
     await waitFor(() => expect(confirmCenterSession).toHaveBeenCalledWith('r1', 2, '2027-01-06T15:00:00+09:00', 'offline'))
+  })
+  it('화면을 띄워 둔 사이 다른 직원이 확정한 상담과 겹치면, 확인 창을 열 때 새로 읽어 알린다', async () => {
+    open('/center/sessions/r1')
+    await pickSeven()
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [request, booked, { ...booked, id: 'b2', client_name: '방금고객', scheduled_at: '2027-01-06T19:00:00+09:00' }] }))
+    fireEvent.click(button('확정하기'))
+    expect(button('확정하고 공유하기').disabled).toBe(true)
+    expect(await screen.findByText('이 시간에 방금고객 님 상담이 이미 있어요.')).toBeTruthy()
+    await submit()
+    await waitFor(() => expect(confirmCenterSession).toHaveBeenCalledTimes(1))
+  })
+  it('목록을 새로 읽지 못해도 확정을 막지 않는다', async () => {
+    open('/center/sessions/r1')
+    await pickSeven()
+    vi.mocked(getCenterHome).mockRejectedValue(new Error('network'))
+    fireEvent.click(button('확정하기'))
+    await submit()
+    await waitFor(() => expect(confirmCenterSession).toHaveBeenCalledTimes(1))
+  })
+  it('목록을 새로 읽는 일이 오래 걸려도 확정을 막지 않는다', async () => {
+    vi.mocked(getCenterHome).mockResolvedValueOnce(home()).mockReturnValue(new Promise(() => {}))
+    open('/center/sessions/r1')
+    await pickSeven()
+    fireEvent.click(button('확정하기'))
+    await waitFor(() => expect(button('확정하고 공유하기').disabled).toBe(false), { timeout: 4000 })
+  }, 10_000)
+  it('확정한 뒤 목록이 상세보다 먼저 새로 읽혀도, 방금 확정한 상담과 겹친다고 하지 않는다', async () => {
+    open('/center/sessions/r1')
+    await pickSeven()
+    fireEvent.click(button('확정하기'))
+    await screen.findByRole('dialog')
+    let arrive = (_: CenterDetail) => {}
+    vi.mocked(getCenterSession).mockReturnValue(new Promise((r) => { arrive = r }))
+    vi.mocked(getCenterHome).mockResolvedValue(home({ sessions: [{ ...booked, id: 'r1', client_name: '김서연', scheduled_at: '2027-01-06T19:00:00+09:00' }] }))
+    const before = vi.mocked(getCenterHome).mock.calls.length
+    await submit()
+    await waitFor(() => expect(vi.mocked(getCenterHome).mock.calls.length).toBeGreaterThan(before))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(/이미 있어요/)).toBeNull()
+    arrive(confirmed)
+    expect(await screen.findByText('예약을 확정했어요. 인싸이트에도 바로 공유됐어요')).toBeTruthy()
   })
   it('가능한 때를 글로만 받은 신청서는 칠하지 않고 글을 보이며, 고객의 답과 견주지 않는다', async () => {
     open('/center/sessions/r1')
@@ -305,7 +353,7 @@ describe('시간 정하기', () => {
     open('/center/sessions/r1')
     await pickSeven()
     fireEvent.click(button('확정하기'))
-    fireEvent.click(await screen.findByRole('button', { name: '확정하고 공유하기' }))
+    await submit()
     expect(await screen.findByText('그사이 이 상담의 내용이 바뀌었어요. 새로 불러온 뒤 다시 확인해 주세요')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '새로 불러오기' }))
     await waitFor(() => expect(getCenterSession).toHaveBeenCalledTimes(2))

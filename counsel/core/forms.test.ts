@@ -1,5 +1,5 @@
 import { assert, assertEquals } from '@std/assert'
-import { checkDefinition } from '../../supabase/functions/_shared/core/counselForm.ts'
+import { WISH_AVAILABILITY, checkDefinition } from '../../supabase/functions/_shared/core/counselForm.ts'
 import { FIELD_TYPES, MANAGE_CODE_RE, moveField, newField, nextFieldId, nextRowId, parseSlot, previewProviders, slotText, tidyDefinition } from './forms.ts'
 
 Deno.test('nextFieldId: 지운 자리를 다시 쓰지 않고 겹치지 않는 id', () => {
@@ -12,6 +12,9 @@ Deno.test('newField: 유형마다 필요한 기본값', () => {
   assertEquals(newField('single', []).options, [])
   assertEquals(newField('availability', []).availability?.days.length, 3)
   assertEquals([newField('availability', []).availability?.askStartDate, newField('availability', []).availability?.askWishDate], [false, true])
+  // 희망 일정에 연결해 둬야 상담센터에 보인다. 이미 연결된 문항이 있으면 비워 둔다
+  const linked = newField('availability', [])
+  assertEquals([linked.mapsTo, newField('availability', [linked]).mapsTo], ['preferred_schedule', undefined])
   assertEquals(newField('consent', []).consentKind, 'third_party')
   assertEquals(newField('short', []).required, undefined)
 })
@@ -68,6 +71,11 @@ Deno.test('parseSlot·slotText: 시간대 배지는 "이름 시간" 한 칸으�
   assertEquals(parseSlot(' 오전  9~12시 '), { label: '오전', hours: '9~12시' })
   assertEquals(parseSlot('점심'), { label: '점심', hours: '' })
   assertEquals(parseSlot('저녁 18시 이후'), { label: '저녁', hours: '18시 이후' })
+  // 이름이 두 낱말이어도 시간이 시작되는 곳에서 나눈다
+  assertEquals(parseSlot('늦은 저녁 20~22시'), { label: '늦은 저녁', hours: '20~22시' })
+  assertEquals(parseSlot('낮 오후 1시~5시'), { label: '낮', hours: '오후 1시~5시' })
+  assertEquals(parseSlot('2교대 근무 뒤'), { label: '2교대 근무 뒤', hours: '' })
+  for (const s of WISH_AVAILABILITY.slots) assertEquals(parseSlot(slotText(s)), { label: s.label, hours: s.hours })
   assertEquals(slotText({ label: '오전', hours: '9~12시' }), '오전 9~12시')
   assertEquals(slotText({ label: '점심', hours: '' }), '점심')
 })

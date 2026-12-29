@@ -5,6 +5,7 @@ import { formatKstDate, formatKstDateTime } from '../../supabase/functions/_shar
 import { contactDue } from '../../supabase/functions/_shared/core/workdays.ts'
 import { t } from './copy.ko.ts'
 import { addDays } from './dateRange.ts'
+import { parseSlot } from './forms.ts'
 import { EXAM_DUE_DAYS } from './purchases.ts'
 import type { SessionMethod } from './sessions.ts'
 
@@ -95,26 +96,36 @@ export function splitSchedule(text: string | null, method: string | null, seq: n
 // 고객이 가능하다고 한 때를 시간표에 칠할 수 있게 요일(0 일요일)과 분으로 바꾼 것. since 가 있으면 그날부터 가능하다
 export type FreeTime = { since: string | null; spans: { weekday: number; from: number; to: number }[] }
 
-// '평일', '주말', '토요일', '월·수·금' → 요일 번호. 알 수 없는 말이면 null
-function weekdaysOf(label: string): number[] | null {
-  const s = label.replace(/요일|[\s·,/]/g, '')
-  if (s === '평일') return [1, 2, 3, 4, 5]
-  if (s === '주말') return [0, 6]
-  if (s === '매일') return [0, 1, 2, 3, 4, 5, 6]
-  return /^[일월화수목금토]+$/.test(s) ? [...s].map((x) => WD.indexOf(x)) : null
+// '평일', '주말', '토요일', '월·수·금', '월~금' → 요일 번호. 알 수 없는 말이면 null
+const DAY_WORDS: Record<string, number[]> = { 평일: [1, 2, 3, 4, 5], 주중: [1, 2, 3, 4, 5], 주말: [6, 0], 매일: [1, 2, 3, 4, 5, 6, 0] }
+export function weekdaysOf(label: string): number[] | null {
+  const out = new Set<number>()
+  for (const part of label.replace(/요일|\s/g, '').split(/[·,/]/)) {
+    const range = /^([일월화수목금토])[~∼～-]([일월화수목금토])$/.exec(part)
+    const from = range ? WD.indexOf(range[1]) : 0
+    const days = DAY_WORDS[part]
+      ?? (range ? Array.from({ length: ((WD.indexOf(range[2]) - from + 7) % 7) + 1 }, (_, i) => (from + i) % 7)
+        : /^[일월화수목금토]+$/.test(part) ? [...part].map((x) => WD.indexOf(x)) : null)
+    if (!days) return null
+    for (const d of days) out.add(d)
+  }
+  return [...out]
 }
 
 // '18~21시', '오후 6시~9시', '9:30~12:00' → 분. 오전·오후가 없으면 이름('저녁 6~9시')이나 12시를 넘는 끝 시각('9~18시')으로 안다.
-// '낮 1~5시', '심야 10~12시'처럼 그래도 알 수 없으면 null
+// '낮 1~5시', '낮 1시~오후 5시'처럼 그래도 알 수 없으면 null
 const TIME = /^(오전|오후)?(\d{1,2})(?::(\d{2})|시(?:(\d{1,2})분|(반))?)?$/
-function hoursOf(slot: string, hours: string): { from: number; to: number } | null {
-  const [a, b, ...more] = hours.replace(/\s/g, '').split(/[~∼～-]/).map((x) => TIME.exec(x))
+export function hoursOf(slot: string, hours: string): { from: number; to: number } | null {
+  // 예전에 첫 낱말만 이름으로 나눠 둔 배지('늦은' / '저녁 20~22시')도 읽는다
+  const x = parseSlot(`${slot} ${hours}`)
+  const [a, b, ...more] = x.hours.replace(/\s/g, '').split(/[~∼～-]/).map((x) => TIME.exec(x))
   if (!a || !b || more.length) return null
   const minute = (m: RegExpExecArray) => Number(m[2]) * 60 + (m[5] ? 30 : Number(m[3] ?? m[4] ?? 0))
   const HALF = 12 * 60
   const read = (m: RegExpExecArray, half: string | undefined) => (half && minute(m) < 13 * 60 ? (minute(m) % HALF) + (half === '오후' ? HALF : 0) : minute(m))
-  const half = a[1] ?? (/오후|저녁|밤/.test(slot) ? '오후' : /오전|아침|새벽/.test(slot) ? '오전' : undefined)
-  if (!half && !b[1] && minute(b) <= HALF) return null
+  const half = a[1] ?? (/오후|저녁|밤/.test(x.label) ? '오후' : /오전|아침|새벽|종일/.test(x.label) ? '오전' : undefined)
+  // 시작을 오후로 봐도 말이 되면 오전이라고 단정하지 않는다
+  if (!half && (b[1] === '오후' ? minute(a) + HALF < read(b, '오후') : !b[1] && minute(b) <= HALF)) return null
   const from = read(a, half)
   // 끝나는 시각은 시작보다 뒤에 온다: '오전 9~12시'의 12시는 낮 12시, '저녁 6~12시'의 12시는 자정
   let to = read(b, b[1] ?? half)
@@ -161,9 +172,9 @@ export function bookingWarnings(x: { at: string; free: FreeTime | null; booked: 
   ]
 }
 
-// 고객에게 연락하기로 한 마지막 날. 첫 상담에만 있다(다음 회차는 신청하고 한참 뒤에 요청할 수 있다)
-export function contactBy(s: { seq: number; submitted_at: string }, now: Date): { date: string; late: boolean } | null {
-  const due = s.seq === 1 ? contactDue(s.submitted_at) : null
+// 고객에게 연락하기로 한 마지막 날. 처음 연락하는 건에만 있다(다음 회차나 한 번 확정했다가 다시 배정한 건은 신청하고 한참 뒤에 요청할 수 있다)
+export function contactBy(s: { first_contact: boolean; submitted_at: string }, now: Date): { date: string; late: boolean } | null {
+  const due = s.first_contact ? contactDue(s.submitted_at) : null
   return due ? { date: dayText(due), late: due < kstToday(now) } : null
 }
 

@@ -57,7 +57,62 @@ begin
 end
 $$;
 
--- 3) 센터 상세: 예약 요청일 때만 가능한 때를 붙인다. 시간을 정한 뒤에는 쓰지 않는다
+-- 3) 신청한 고객에게 처음 연락하는 건인지. 연락 기한은 이런 건에만 보인다.
+--    다음 회차와, 한 번 확정했다가 다시 배정한 건은 고객이 이미 연락을 받았다
+create function counsel_private._first_contact(s counsel.sessions) returns boolean
+language sql stable set search_path = ''
+as $$
+  select s.seq = 1 and not exists (select 1 from counsel.session_events e where e.session_id = s.id and e.to_status = 'confirmed')
+$$;
+revoke all on function counsel_private._first_contact(counsel.sessions) from public, anon, authenticated;
+
+-- 4) 센터 목록: 예약 요청에 first_contact 를 붙인다. 나머지는 20261229000001 과 같다
+create or replace function counsel.rpc_center_sessions() returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v jsonb;
+  v_ids uuid[];
+begin
+  perform counsel_private._require_center_booking();
+  select coalesce(jsonb_agg(x.row order by x.at, x.id), '[]'::jsonb), coalesce(array_agg(x.id), '{}') into v, v_ids
+  from (
+    select s.id, coalesce(s.scheduled_at, s.assigned_at) as at,
+      jsonb_build_object(
+        'id', s.id, 'seq', s.seq, 'seq_count', (select count(*)::int from counsel.sessions y where y.purchase_id = s.purchase_id and y.status <> 'cancelled'),
+        'status', s.status, 'client_name', coalesce(a.client_name, a.guardian_name), 'scheduled_at', s.scheduled_at, 'method', s.method
+      )
+      || case when s.status = 'requested' then jsonb_build_object(
+        'client_phone', a.client_phone, 'guardian_name', a.guardian_name, 'guardian_phone', a.guardian_phone,
+        'submitted_at', coalesce(a.submitted_at, p.created_at), 'product_name', coalesce(p.product_name, a.test_name),
+        'preferred_schedule', a.preferred_schedule, 'preferred_method', a.preferred_method,
+        'note', (select e.note from counsel.session_events e where e.id = counsel_private._center_request_event(s)),
+        'first_contact', counsel_private._first_contact(s)
+      ) else '{}'::jsonb end
+      || case when s.status in ('confirmed', 'completed') then (
+        select jsonb_build_object('tests_total', count(*)::int, 'tests_left', (count(*) filter (where x.exam_status <> 'completed'))::int)
+        from counsel.purchase_tests x where x.purchase_id = s.purchase_id and x.exam_status <> 'deleted'
+      ) else '{}'::jsonb end as row
+    from counsel.sessions s
+    join counsel.purchases p on p.id = s.purchase_id
+    left join counsel.applications a on a.purchase_id = s.purchase_id
+    where counsel_private._center_sees(s)
+  ) x;
+  if array_length(v_ids, 1) > 0 then
+    insert into counsel.center_access_log (user_id, kind, session_ids) values (auth.uid(), 'list', v_ids);
+  end if;
+  return jsonb_build_object(
+    'center', (
+      select jsonb_build_object('name', c.name, 'phone', c.phone, 'address', c.address, 'operating_hours', c.operating_hours)
+      from counsel.centers c where c.id = any (counsel_private.my_center_ids())
+    ),
+    'hq_phone', (select c.phone from counsel.centers c where c.is_headquarters),
+    'sessions', v
+  );
+end
+$$;
+
+-- 5) 센터 상세: 예약 요청일 때만 가능한 때와 first_contact 를 붙인다. 시간을 정한 뒤에는 쓰지 않는다
 create or replace function counsel.rpc_center_session(p_session_id uuid) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -115,7 +170,7 @@ begin
     )
   );
   if s.status = 'requested' then
-    v := v || jsonb_build_object('availability', v_availability);
+    v := v || jsonb_build_object('availability', v_availability, 'first_contact', counsel_private._first_contact(s));
   end if;
   if s.status in ('confirmed', 'completed') then
     v := v || jsonb_build_object(

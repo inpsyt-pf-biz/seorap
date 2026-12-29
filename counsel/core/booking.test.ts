@@ -95,11 +95,17 @@ Deno.test('가능한 때: 고른 칸을 요일과 시각으로 바꿔 시간표�
 
 Deno.test('가능한 때: 어드민에서 고친 요일과 시간도 읽고, 읽을 수 없으면 하나도 칠하지 않는다', () => {
   const span = (day: string, slot: string, hours: string) => freeTime(cells([day, slot, hours]))?.spans.map((s) => [s.weekday, s.from / 60, s.to / 60])
-  assertEquals(span('주말', '낮', '10시~오후 5시'), [[0, 10, 17], [6, 10, 17]])
+  assertEquals(span('주말', '낮', '10시~오후 5시'), [[6, 10, 17], [0, 10, 17]])
   assertEquals(span('월·수요일', '저녁', '6~9시'), [[1, 18, 21], [3, 18, 21]])
   assertEquals([span('금', '오후', '12~6시'), span('금', '오전', '오전 9시~12시'), span('금', '밤', '9:30~12시')], [[[5, 12, 18]], [[5, 9, 12]], [[5, 21.5, 24]]])
+  // 이름이 두 낱말인 시간대. 예전에 첫 낱말만 이름으로 나눠 둔 것도 읽는다
+  assertEquals([span('금', '늦은 저녁', '8~10시'), span('금', '늦은', '저녁 8~10시')], [[[5, 20, 22]], [[5, 20, 22]]])
+  const days = (label: string) => freeTime(cells([label, '저녁', '18~21시']))?.spans.map((s) => s.weekday)
+  assertEquals([days('월~금'), days('주중'), days('금~일요일'), days('평일, 토요일'), days('평일·월')], [[1, 2, 3, 4, 5], [1, 2, 3, 4, 5], [5, 6, 0], [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5]])
+  assertEquals([days('평일(월~금)'), days('월~'), days('')], [undefined, undefined, undefined])
   assertEquals([span('격주 토요일', '오전', '9~12시'), span('토요일', '저녁', '7시 이후'), span('토요일', '저녁', '')], [undefined, undefined, undefined])
   // 오전인지 오후인지 알 수 없는 시간은 짐작하지 않는다. 12시를 넘는 끝 시각이 있으면 24시간으로 적은 것이다
+  assertEquals([span('금', '낮', '1시~오후 5시'), span('금', '점심', '12시~오후 2시'), span('금', '낮', '9~22시')], [undefined, [[5, 12, 14]], [[5, 9, 22]]])
   assertEquals([['낮', '1~5시'], ['점심', '12~2시'], ['야간', '7~10시'], ['심야', '10~12시']].map(([s, h]) => span('금', s, h)), [undefined, undefined, undefined, undefined])
   assertEquals([span('금', '종일', '9~18시'), span('금', '점심', '12~14시'), span('금', '아침', '7~9시'), span('금', '낮', '오후 1~5시')], [[[5, 9, 18]], [[5, 12, 14]], [[5, 7, 9]], [[5, 13, 17]]])
   assertEquals(freeTime(cells(['평일', '저녁', '18~21시'], ['공휴일', '저녁', '18~21시'])), null)
@@ -131,9 +137,9 @@ Deno.test('확정하기 전에 다시 묻는 것: 겹치는 상담, 모자란 �
   assertEquals(ask('2026-12-31T19:00', { testsPending: false }), [])
 })
 
-Deno.test('연락 기한: 첫 상담에만 있고, 지났으면 지났다고 알린다', () => {
-  const s = { seq: 1, submitted_at: '2026-12-21T10:00:00+09:00' }
+Deno.test('연락 기한: 처음 연락하는 건에만 있고, 지났으면 지났다고 알린다', () => {
+  const s = { first_contact: true, submitted_at: '2026-12-21T10:00:00+09:00' }
   assertEquals(contactBy(s, new Date('2026-12-31T23:00:00+09:00')), { date: '12월 31일(목)', late: false })
   assertEquals(contactBy(s, new Date('2027-01-01T00:10:00+09:00')), { date: '12월 31일(목)', late: true })
-  assertEquals(contactBy({ ...s, seq: 2 }, new Date('2026-12-22T10:00:00+09:00')), null)
+  assertEquals(contactBy({ ...s, first_contact: false }, new Date('2026-12-22T10:00:00+09:00')), null)
 })
