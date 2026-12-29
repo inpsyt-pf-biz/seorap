@@ -56,7 +56,16 @@ Deno.test('할 일: 주문이 취소되거나 바뀐 건은 상담 상태와 상
   const claim = { claim_status: 'CANCEL_REQUEST' }
   for (const s of [ses('requested'), ses('confirmed', { events: [booked()] }), ses('completed')]) assertEquals(at(row([s], { naver: claim })), 'claim')
   assertEquals([at(row([], { naver: claim })), at(row([ses('confirmed')], { naver: { needs_review: true } }))], ['claim', 'review'])
-  assertEquals(at(row([ses('confirmed', { scheduled_at: '2027-01-01T19:00:00+09:00' })], { naver: claim, tests: ['unused'] })), 'exam')
+  // 검사 안내보다 취소 확인이 먼저다
+  assertEquals(at(row([ses('confirmed', { scheduled_at: '2027-01-01T19:00:00+09:00' })], { naver: claim, tests: ['unused'] })), 'claim')
+})
+
+Deno.test('할 일: 취소나 반품이 끝난 주문에는 센터 요청이 아니라 상담 취소를 알린다', () => {
+  for (const status of ['CANCELED', 'RETURNED']) for (const s of [ses('unable'), ses('unassigned')]) assertEquals(at(row([s], { naver: { product_order_status: status } })), 'closed')
+  assertEquals(at(row([ses('unable')], { naver: { product_order_status: 'CANCELED', needs_review: true } })), 'review')
+  // 상담도 취소하면 할 일에서 내려간다
+  assertEquals([at(row([ses('cancelled')], { naver: { product_order_status: 'CANCELED' } })), at(row([ses('completed')], { naver: { product_order_status: 'CANCELED' } }))], ['cancelled', 'completed'])
+  assertEquals([text(row([ses('unable')], { naver: { product_order_status: 'CANCELED' } }))].map((x) => [x.tag?.label, x.main])[0], ['취소', '취소되거나 반품된 주문이에요. 상담도 취소해 주세요'])
 })
 
 Deno.test('회차가 여럿이면 회차마다 따져 먼저 손대야 하는 회차를 대표로 삼는다', () => {
@@ -66,6 +75,26 @@ Deno.test('회차가 여럿이면 회차마다 따져 먼저 손대야 하는 �
   assertEquals(pick(ses('requested'), ses('confirmed', { events: [booked()] })), ['fresh', 's2', false])
   assertEquals(pick(ses('completed'), ses('confirmed')), ['booked', 's2', false])
   assertEquals(pick(ses('completed'), ses('cancelled')), ['completed', 's1', false])
+  // 같은 상태끼리는 앞으로의 상담이면 먼저 오는 것, 마친 상담이면 마지막 것
+  const day = (d: string) => ({ scheduled_at: `${d}T10:00:00+09:00` })
+  assertEquals(pick(ses('confirmed', day('2027-01-20')), ses('confirmed', day('2027-01-05'))), ['booked', 's2', false])
+  assertEquals(pick(ses('completed', day('2026-10-20')), ses('completed', day('2026-12-28'))), ['completed', 's2', false])
+})
+
+Deno.test('대표 회차에 가린 다른 회차의 지난 연락 기한을 함께 알린다', () => {
+  const late = (submitted: string, second: ListedSession) => boardItem(row([ses('requested', { events: [sent()] }), { ...second, id: 's2', seq: 2 }], { submitted }), NOW)
+  const x = late('2026-12-10T10:00:00+09:00', ses('unassigned'))
+  assertEquals([x.todo, x.session?.seq, x.lateSeq], ['assign', 2, 1])
+  assertEquals(late('2026-12-28T10:00:00+09:00', ses('unassigned')).lateSeq, null)
+  // 그 회차가 대표면 줄에 이미 나온다
+  assertEquals(late('2026-12-10T10:00:00+09:00', ses('cancelled')).lateSeq, null)
+})
+
+Deno.test('같은 고객: 끝나지 않은 다른 구매 건에만 알린다', () => {
+  const twins = (list: PurchaseRow[]) => Object.values(board(list, NOW)).flat().filter((x) => x.twin).map((x) => x.row.id).sort()
+  assertEquals(twins([row([ses('unassigned')], { id: 'a' }), row([ses('requested')], { id: 'b' })]), ['a', 'b'])
+  assertEquals(twins([row([ses('unassigned')], { id: 'a' }), row([ses('completed')], { id: 'b' })]), [])
+  assertEquals(twins([row([ses('unassigned')], { id: 'a' }), row([ses('unassigned')], { id: 'b', app: false })]), [])
 })
 
 Deno.test('묶음 안의 순서', () => {

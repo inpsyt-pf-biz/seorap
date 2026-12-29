@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, Chip, Divider, IconButton, Menu, MenuItem, Stack, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import Toast from '@seorap-web/components/Toast.tsx'
 import { formatKstDate } from '@seorap-core/time.ts'
+import { leadSession } from '@counsel-core/board.ts'
 import type { Center } from '@counsel-core/centers.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { dayDiff } from '@counsel-core/dateRange.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
-import { APPLICATION_NUDGE_DAYS, PURCHASE_TYPES, purchaseTypeLabel, requestBlock, sessionStatusLabel, type PurchaseType } from '@counsel-core/purchases.ts'
-import { bookingSteps, focusSession, isFresh, isOver, requestDue, requestState, wishText } from '@counsel-core/request.ts'
+import { orderStatusText, orderTone } from '@counsel-core/naverOrder.ts'
+import { APPLICATION_NUDGE_DAYS, PURCHASE_TYPES, purchaseTypeLabel, requestBlock, sessionStatusLabel, type ApplicationSummary, type PurchaseType } from '@counsel-core/purchases.ts'
+import { bookingSteps, isFresh, isOver, requestDue, requestState, wishText } from '@counsel-core/request.ts'
 import { allowedActions, type SessionAction } from '@counsel-core/sessions.ts'
 import ExamDeadline from '../../../components/ExamDeadline'
 import ExamsTab from '../../../components/ExamsTab'
@@ -34,19 +36,26 @@ type Notice = { message: string; key: number }
 // 열어 둔 창. 여는 때의 회차와 센터에 남긴 말을 붙잡아 두어, 뒤에서 다시 읽어도 하려던 일의 대상이 바뀌지 않는다
 type Opened = { kind: 'request' | 'note' | SessionAction; session: SessionDetail; note: string | null }
 
+// 목록과 같은 순서로 먼저 볼 회차를 고르려고 목록의 한 줄과 같은 모양으로 바꾼다
+const asRow = (d: PurchaseDetail) => ({
+  paid_at: d.purchase.paid_at, created_at: d.purchase.created_at, purchase_tests: d.tests, applications: d.application as ApplicationSummary | null,
+  sessions: d.sessions.map((s) => ({ ...s, events: d.events.filter((e) => e.session_id === s.id) })),
+})
+
 // 구매 건 상세. 맨 위에 지금 상태와 할 일을 크게 두고, 여기서 바로 센터에 예약을 요청한다.
 // 아래 왼쪽은 고객과 기록, 오른쪽은 신청서·검사·주문 정보·메모. 회차가 여럿이면 하나씩 골라 본다
 export default function PurchaseDetailPage() {
   const { id = '' } = useParams()
-  const from = useLocation().state as { back?: string; session?: string } | null
+  const from = useLocation().state as { back?: string } | null
+  const [params] = useSearchParams()
   const back = from?.back ?? '/admin/counsel/purchases'
   const { state } = useSession()
   const [detail, setDetail] = useState<PurchaseDetail | null>(null)
   const [centers, setCenters] = useState<Center[]>([])
   const [error, setError] = useState<CounselError | null>(null)
   const [tab, setTab] = useState<TabKey>('application')
-  // 보고 있는 회차. 목록에서 누른 회차부터 보이고, 없으면 처음 읽었을 때 먼저 볼 회차를 골라 붙잡아 둔다
-  const [picked, setPicked] = useState<string | null>(from?.session ?? null)
+  // 보고 있는 회차. 주소에 적힌 회차(목록에서 누른 회차)부터 보이고, 없으면 처음 읽었을 때 먼저 볼 회차를 골라 붙잡아 둔다
+  const [picked, setPicked] = useState<string | null>(params.get('session'))
   const [dialog, setDialog] = useState<Opened | null>(null)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [type, setType] = useState<PurchaseType | ''>('')
@@ -61,14 +70,15 @@ export default function PurchaseDetailPage() {
   const turn = useRef(0)
   const load = useCallback(async () => {
     const mine = ++turn.current
-    const [d, c] = await Promise.all([getPurchaseDetail(id), listCenters()])
-    if (mine !== turn.current) return
+    const read = await Promise.all([getPurchaseDetail(id), listCenters()]).catch((e: unknown) => { if (mine === turn.current) throw e })
+    if (!read || mine !== turn.current) return
+    const [d, c] = read
     setDetail(d)
     setCenters(c)
     setBehind(null)
-    setPicked((p) => (d.sessions.some((x) => x.id === p) ? p : focusSession(d.sessions, new Date())?.id ?? null))
+    setPicked((p) => (d.sessions.some((x) => x.id === p) ? p : leadSession(asRow(d), new Date())?.id ?? null))
   }, [id])
-  const reread = useCallback(() => load().catch(() => setBehind((b) => b ?? 'read')), [load])
+  const reread = useCallback(() => load().catch((e: unknown) => { setBehind((b) => b ?? 'read'); setError(toCounselError(e)) }), [load])
   useEffect(() => { load().catch((e: unknown) => setError(toCounselError(e))) }, [load])
 
   // 다른 창에 다녀오면 그사이 센터가 바꾼 것을 다시 읽는다. 창을 열어 고치던 중이면 그대로 둔다
@@ -114,10 +124,16 @@ export default function PurchaseDetailPage() {
   const canAssign = hasCap(state, 'session.assign')
   const freshId = s && request && canAssign && isFresh(s, request) ? request.booked!.id : null
   const shownId = s?.id
-  useEffect(() => { if (shownId && freshId) markSessionSeen(shownId, freshId).catch(() => {}) }, [shownId, freshId])
+  // 뒤에 열어 둔 탭은 아직 본 것이 아니다. 화면이 보일 때 남긴다
+  const [visible, setVisible] = useState(document.visibilityState === 'visible')
+  useEffect(() => {
+    const onChange = () => setVisible(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', onChange)
+    return () => document.removeEventListener('visibilitychange', onChange)
+  }, [])
+  useEffect(() => { if (visible && shownId && freshId) markSessionSeen(shownId, freshId).catch(() => {}) }, [visible, shownId, freshId])
 
-  if (error) return <ErrorBox message={errorText(error)} />
-  if (!detail) return <Loading />
+  if (!detail) return error ? <ErrorBox message={errorText(error)} /> : <Loading />
 
   const today = formatKstDate(now.toISOString())
   const a = detail.application
@@ -136,6 +152,9 @@ export default function PurchaseDetailPage() {
   const more = actions.filter((x) => x !== 'reschedule' && !(x === 'complete' && s && isOver(s, now)))
   const openDialog = (kind: Opened['kind']) => { setMenu(null); if (s) setDialog({ kind, session: s, note: request?.note ?? null }) }
   const live = detail.sessions.filter((x) => x.status !== 'cancelled')
+  // 취소나 반품은 상담을 이어 가기 전에 알아야 하므로 맨 위에 알린다. 확인이 필요한 까닭은 바로 아래 알림에 따로 나온다
+  const tone = detail.naver && orderTone(detail.naver.product_order_status, detail.naver.claim_status)
+  const orderNote = tone === 'warning' ? 'claim' : tone === 'closed' && !detail.naver!.needs_review && live.some((x) => x.status !== 'completed') ? 'closed' : null
 
   return (
     <Stack useFlexGap spacing={2.25}>
@@ -169,6 +188,12 @@ export default function PurchaseDetailPage() {
         }>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('purchaseDetail.setType')}</Typography>
           <Typography variant="caption">{t('purchaseDetail.setTypeHelp')}</Typography>
+        </Alert>
+      )}
+      {orderNote && (
+        <Alert severity="warning">
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{orderStatusText(detail.naver!.product_order_status, detail.naver!.claim_status)}</Typography>
+          <Typography variant="caption">{t(`purchaseDetail.order.${orderNote}`)}</Typography>
         </Alert>
       )}
       {detail.naver?.needs_review && (

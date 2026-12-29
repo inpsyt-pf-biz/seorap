@@ -1,5 +1,5 @@
 import { assertEquals } from '@std/assert'
-import { bookingSteps, byNearness, callsText, focusSession, isFresh, isOver, nearness, noticeText, requestDue, requestState, wishText, type RequestEvent, type RequestSession } from './request.ts'
+import { bookingSteps, byNearness, callsText, isFresh, isOver, nearness, noticeText, requestDue, requestState, wishText, type RequestEvent, type RequestSession } from './request.ts'
 
 const NOW = new Date('2026-12-29T10:00:00+09:00')
 const session = (over: Partial<RequestSession> = {}): RequestSession => ({ id: 's', seq: 1, status: 'requested', center_id: 'a', scheduled_at: null, duration_min: null, ...over })
@@ -67,13 +67,10 @@ Deno.test('다섯 단계: 끝난 것, 지금 할 것, 아래에 적는 글', () 
   assertEquals(steps(session({ status: 'cancelled' }), []).some((x) => x.startsWith('now')), false)
 })
 
-Deno.test('먼저 보일 회차: 다시 요청할 것, 상담일이 지난 것, 끝나지 않은 첫 회차', () => {
+Deno.test('상담이 끝났는지는 예약한 길이까지 지나야 안다', () => {
   const a = session({ id: '1', seq: 1, status: 'confirmed', scheduled_at: '2027-01-06T19:00:00+09:00' })
   const b = session({ id: '2', seq: 2, status: 'unable' })
   const old = session({ id: '3', seq: 3, status: 'confirmed', scheduled_at: '2026-12-28T19:00:00+09:00' })
-  assertEquals([focusSession([a, b, old], NOW)?.id, focusSession([a, old], NOW)?.id, focusSession([a], NOW)?.id, focusSession([], NOW)], ['2', '3', '1', null])
-  const all = (...st: RequestSession['status'][]) => st.map((status, i) => session({ id: `${i + 1}`, seq: i + 1, status }))
-  assertEquals([focusSession(all('completed', 'unassigned'), NOW)?.id, focusSession(all('completed', 'completed', 'cancelled'), NOW)?.id, focusSession(all('cancelled', 'cancelled'), NOW)?.id], ['2', '2', '1'])
   // 상담하는 중에는 끝난 것으로 보지 않는다. 길이가 없으면 한 시간
   const going = (duration_min: number | null) => session({ status: 'confirmed', scheduled_at: new Date(NOW.getTime() - 90 * 60_000).toISOString(), duration_min })
   assertEquals([going(120), going(90), going(null)].map((x) => isOver(x, NOW)), [false, true, true])

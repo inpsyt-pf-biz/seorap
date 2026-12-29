@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, ButtonBase, Dialog, InputBase, Stack, Typography } from '@mui/material'
 import SearchIcon from '@mui/icons-material/Search'
-import { GROUPS, groupLabel } from '@counsel-core/board.ts'
+import { GROUPS, boardItem, groupLabel } from '@counsel-core/board.ts'
 import type { Center } from '@counsel-core/centers.ts'
 import { matchPurchase, matchText } from '@counsel-core/commandSearch.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
@@ -14,7 +14,7 @@ import { hasCap, useSession } from '../shell/session'
 import { tokens } from '../theme/admin'
 
 // Ctrl+K(맥은 ⌘K) 또는 / 로 여는 명령 팔레트. 구매 건(이름·연락처·상품주문번호), 협력센터, 신청서 템플릿을 찾고,
-// 화면 이동·구매 건 묶음 보기·지금 화면의 명령(탭)을 실행한다. 목록은 처음 열 때 한 번 읽는다.
+// 화면 이동·구매 건 묶음 보기·지금 화면의 명령(탭)을 실행한다. 목록은 열 때마다 새로 읽고, 도착할 때까지는 앞서 읽은 것에서 찾는다.
 const MAX = { purchases: 6, centers: 4, forms: 3 } as const
 const BASE = '/admin/counsel'
 
@@ -30,19 +30,20 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [data, setData] = useState<Data | null>(null)
-  const loading = useRef(false)
+  const [failed, setFailed] = useState(false)
   const list = useRef<HTMLDivElement>(null)
 
   // 열 때마다 빈 검색어로. 목록이 나중에 도착해도 그사이 친 검색어는 그대로 둔다
   useEffect(() => { if (open) { setQ(''); setActive(0) } }, [open])
   useEffect(() => {
-    if (!open || data || loading.current) return
-    loading.current = true
+    if (!open) return
+    let last = true
     Promise.all([listPurchases(), listCenters(), listFormTemplates()]).then(
-      ([purchases, centers, forms]) => setData({ purchases, centers, forms }),
-      () => setData({ purchases: [], centers: [], forms: [] }),
-    ).finally(() => { loading.current = false })
-  }, [open, data])
+      ([purchases, centers, forms]) => { if (last) { setData({ purchases, centers, forms }); setFailed(false) } },
+      () => { if (last) setFailed(true) },
+    )
+    return () => { last = false }
+  }, [open])
 
   const go = (to: string) => () => navigate(to)
   const views: Command[] = useMemo(() => [
@@ -72,7 +73,10 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
         items: data.purchases.filter((r) => matchPurchase(q, r)).slice(0, MAX.purchases).map((r) => ({
           id: `p-${r.id}`, label: [clientLabel(r), contactLabel(r)].filter(Boolean).join(' · '),
           hint: [r.product_name, r.naver_product_orders?.naver_product_order_id].filter(Boolean).join(' · '),
-          run: () => navigate(`${BASE}/purchases/${r.id}`, { state: { back: `${BASE}/purchases` } }),
+          run: () => {
+            const s = boardItem(r, new Date()).session
+            navigate(`${BASE}/purchases/${r.id}${s ? `?session=${s.id}` : ''}`, { state: { back: `${BASE}/purchases` } })
+          },
         })),
       })
       out.push({ key: 'palette.group.centers', items: data.centers.filter((c) => matchText(q, c.name)).slice(0, MAX.centers).map((c) => ({ id: `c-${c.id}`, label: c.name, run: go(`${BASE}/centers/${c.id}`) })) })
@@ -124,7 +128,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
           </Box>
         ))}
         {flat.length === 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 2 }}>{q.trim() && !data ? t('palette.loading') : t('palette.empty')}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 2 }}>{t(q.trim() && failed ? 'palette.failed' : q.trim() && !data ? 'palette.loading' : 'palette.empty')}</Typography>
         )}
       </Box>
       <Typography variant="caption" color="text.secondary" component="div" sx={{ px: 2, py: 1, borderTop: `1px solid ${tokens.surface[200]}` }}>{t('palette.hint')}</Typography>

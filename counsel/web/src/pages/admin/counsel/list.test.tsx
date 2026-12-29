@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import type { Center } from '@counsel-core/centers.ts'
 import { CounselError } from '@counsel-core/errors.ts'
 import type { ListedSession, PurchaseRow } from '@counsel-core/purchases.ts'
@@ -30,7 +30,8 @@ const rows = [
 const plain = (el: Element | null) => el!.textContent!.replace(/\u00a0/g, ' ')
 const section = (name: RegExp) => screen.getByRole('region', { name })
 let at: ReturnType<typeof useLocation>
-function Where() { at = useLocation(); return null }
+let go: ReturnType<typeof useNavigate>
+function Where() { at = useLocation(); go = useNavigate(); return null }
 const open = async (path = '/admin/counsel/purchases', caps = ['purchase.manage', 'session.assign']) => {
   render(
     <SessionContext value={{ state: { status: 'ready', ctx: { user_id: 'u', display_name: '이담당', caps, membership: { center_id: 'h', center_name: '인싸이트', is_headquarters: true, role: 'hq_manager' } } }, signIn: async () => true, signOut: async () => {} }}>
@@ -72,19 +73,50 @@ describe('구매 건 목록', () => {
     await open()
     fireEvent.click(within(section(/새로 확정된 일정/)).getByRole('link'))
     await waitFor(() => expect(decodeURI(at.pathname)).toBe('/admin/counsel/purchases/다새일정'))
-    expect(at.state).toEqual({ back: '/admin/counsel/purchases', session: 's' })
+    expect(at.search).toBe('?session=s')
+    expect(at.state).toEqual({ back: '/admin/counsel/purchases' })
   })
   it('주소로 고른 묶음은 펼쳐서 보인다', async () => {
     await open('/admin/counsel/purchases?group=completed')
     expect(screen.getByText('마완료')).toBeTruthy()
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
   })
+  it('펼쳤다 접은 묶음을 다시 골라도 펼쳐지고, 비어 있는 묶음도 비었다고 알린다', async () => {
+    vi.mocked(listPurchases).mockResolvedValue(rows.filter((r) => r.id !== '다새일정'))
+    await open('/admin/counsel/purchases?group=completed')
+    fireEvent.click(screen.getByRole('button', { name: /상담 완료/ }))
+    expect(screen.queryByText('마완료')).toBeNull()
+    act(() => { go('/admin/counsel/purchases?group=completed') })
+    expect(screen.getByText('마완료')).toBeTruthy()
+    act(() => { go('/admin/counsel/purchases?group=fresh') })
+    expect(plain(section(/새로 확정된 일정/))).toContain('지금은 없어요')
+  })
   it('다른 창에 다녀오면 다시 읽고, 못 읽어도 보이던 목록은 남는다', async () => {
     await open()
     vi.mocked(listPurchases).mockRejectedValue(new CounselError('generic', null))
     fireEvent(document, new Event('visibilitychange'))
-    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(plain(await screen.findByRole('alert'))).toContain('지금 보이는 내용이 예전 것일 수 있어요')
     expect(screen.getByText('가요청')).toBeTruthy()
+    vi.mocked(listPurchases).mockResolvedValue([rows[3]])
+    fireEvent.click(screen.getByRole('button', { name: '새로 불러오기' }))
+    await waitFor(() => expect(screen.queryByText('가요청')).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+  it('겹쳐 읽으면 늦게 도착한 앞선 읽기를 버린다', async () => {
+    await open()
+    let slow!: (v: PurchaseRow[]) => void
+    vi.mocked(listPurchases).mockImplementationOnce(() => new Promise((r) => { slow = r })).mockResolvedValueOnce([rows[3]])
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(screen.queryByText('가요청')).toBeNull())
+    await act(async () => { slow(rows) })
+    expect(screen.queryByText('가요청')).toBeNull()
+  })
+  it('같은 고객이 두 번 신청했으면 두 건에 모두 알린다', async () => {
+    const twin = row('가요청', [session('unassigned')], { id: '다른건' })
+    vi.mocked(listPurchases).mockResolvedValue([...rows, twin])
+    await open()
+    expect(screen.getAllByText('같은 고객의 신청이 또 있어요')).toHaveLength(2)
   })
   it('할 일이 없으면 없다고 알리고, 대기함 건수가 보인다', async () => {
     vi.mocked(listPurchases).mockResolvedValue([rows[3]])

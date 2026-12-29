@@ -4,7 +4,7 @@ import { DEFAULT_DURATION, callWhen, contactBy, isoDayText, preferredMethodText,
 import { REGIONS, type Center } from './centers.ts'
 import { t, type CopyKey } from './copy.ko.ts'
 import { examSummary } from './exams.ts'
-import type { SessionStatus, SessionSummary } from './purchases.ts'
+import type { SessionStatus } from './purchases.ts'
 import { shownEvents, type SessionEvent } from './sessions.ts'
 
 export type RequestSession = { id: string; seq: number; status: SessionStatus; center_id: string | null; scheduled_at: string | null; duration_min: number | null }
@@ -134,10 +134,3 @@ export const noticeText = (due: { date: string; late: boolean } | null, url: str
 
 export const stepLabel = (k: Step['key']): string => t(`step.${k}` as CopyKey)
 
-// 상세를 열 때 먼저 보일 회차: 다시 요청해야 하는 것, 상담 시간이 끝난 것, 아직 끝나지 않은 첫 회차, 마지막에 마친 회차, 모두 취소했으면 첫 회차
-export function focusSession<T extends SessionSummary>(sessions: T[], now: Date): T | null {
-  const list = [...sessions].sort((a, b) => a.seq - b.seq)
-  return list.find((s) => s.status === 'unable') ?? list.find((s) => isOver(s, now))
-    ?? list.find((s) => s.status !== 'completed' && s.status !== 'cancelled')
-    ?? list.findLast((s) => s.status === 'completed') ?? list[0] ?? null
-}

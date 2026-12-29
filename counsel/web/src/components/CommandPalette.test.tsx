@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import type { PurchaseRow } from '@counsel-core/purchases.ts'
 import { CommandsProvider, usePageCommands } from '../shell/commands'
+import { listPurchases } from '../lib/api'
 import CommandPalette from './CommandPalette'
 
 const purchase: PurchaseRow = {
@@ -32,15 +33,18 @@ function PageWithCommand({ onRun }: { onRun: () => void }) {
 
 function setup(onRun = vi.fn()) {
   const onClose = vi.fn()
-  render(
+  const ui = (open: boolean) => (
     <MemoryRouter initialEntries={['/admin/counsel/purchases']}>
       <CommandsProvider>
         <Routes><Route path="*" element={<><PageWithCommand onRun={onRun} /><Where /></>} /></Routes>
-        <CommandPalette open onClose={onClose} />
+        <CommandPalette open={open} onClose={onClose} />
       </CommandsProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   )
-  return { onClose, onRun, input: screen.getByRole('combobox') }
+  const { rerender } = render(ui(true))
+  // 닫았다가 다시 열기
+  const reopen = () => { rerender(ui(false)); rerender(ui(true)) }
+  return { onClose, onRun, reopen, input: screen.getByRole('combobox') }
 }
 
 describe('CommandPalette', () => {
@@ -53,6 +57,20 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onClose).toHaveBeenCalled()
     expect(screen.getByTestId('where').textContent).toBe('/admin/counsel/purchases/p1')
+  })
+
+  it('열 때마다 새로 읽어 그사이 들어온 건을 찾고, 못 읽었으면 다음에 열 때 다시 읽는다', async () => {
+    vi.mocked(listPurchases).mockRejectedValueOnce(new Error('offline'))
+    const { input, reopen } = setup()
+    fireEvent.change(input, { target: { value: '김예시' } })
+    expect(await screen.findByText('목록을 불러오지 못했어요. 닫았다가 다시 열어 주세요')).toBeTruthy()
+    reopen()
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '김예시' } })
+    expect(await screen.findByText('김예시 · 010-4821-3307')).toBeTruthy()
+    vi.mocked(listPurchases).mockResolvedValueOnce([{ ...purchase, id: 'p2', applications: { ...purchase.applications!, client_name: '새고객' } }])
+    reopen()
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '새고객' } })
+    expect(await screen.findByText('새고객 · 010-4821-3307')).toBeTruthy()
   })
 
   it('방향키로 고르고 실행, 화면 이름과 센터도 찾는다', async () => {

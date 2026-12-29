@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, TextField, Typography,
@@ -8,7 +8,7 @@ import Toast from '@seorap-web/components/Toast.tsx'
 import { formatKstDate, formatKstMonthDay } from '@seorap-core/time.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { errorText, toCounselError, type CounselError } from '@counsel-core/errors.ts'
-import { inboxCandidates, type InboxItem } from '@counsel-core/inbox.ts'
+import { inboxCandidates, inboxTwins, type InboxItem } from '@counsel-core/inbox.ts'
 import { clientLabel, purchaseTypeLabel, type PurchaseRow } from '@counsel-core/purchases.ts'
 import { ErrorBox, Loading } from '../../../components/PageState'
 import { attachInbox, createFromInbox, dismissInbox, findPurchaseByOrderId, listInbox, listPurchases } from '../../../lib/api'
@@ -29,6 +29,7 @@ type Notice = { message: string; key: number }
 const label = (p: PurchaseRow) => [clientLabel(p), p.paid_at ? formatKstMonthDay(p.paid_at) : null, p.product_name].filter(Boolean).join(' · ')
 
 // 신청서 대기함. 후보 구매 건에 붙이거나, 네이버 밖에서 판 건은 새 구매 건으로 등록하거나, 버린다.
+// 이미 신청한 고객이면 알려서 같은 고객이 두 번 올라가지 않게 한다.
 export default function InboxPage() {
   const navigate = useNavigate()
   const { state } = useSession()
@@ -40,6 +41,7 @@ export default function InboxPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [confirmDismiss, setConfirmDismiss] = useState(false)
+  const [confirmCreate, setConfirmCreate] = useState(false)
   const [byOrder, setByOrder] = useState<InboxItem | null>(null)
   const [orderId, setOrderId] = useState('')
   const [orderMissing, setOrderMissing] = useState(false)
@@ -53,6 +55,8 @@ export default function InboxPage() {
   useEffect(() => { load().catch((e: unknown) => setError(toCounselError(e))) }, [load])
 
   const candidates = useMemo(() => new Map((items ?? []).map((i) => [i.id, inboxCandidates(i, purchases)])), [items, purchases])
+  // 구글폼과 서랍에 두 번 신청한 고객을 가려낸다
+  const twins = useMemo(() => new Map((items ?? []).map((i) => [i.id, inboxTwins(i, purchases)])), [items, purchases])
 
   const act = async (work: () => Promise<string>) => {
     setBusy(true)
@@ -70,6 +74,8 @@ export default function InboxPage() {
 
   const attach = (item: InboxItem, purchaseId: string) => act(async () => { await attachInbox(item.id, purchaseId); return t('inbox.attached') })
   const ids = [...selected]
+  const again = ids.filter((id) => twins.get(id)?.length).length
+  const create = () => act(async () => t('inbox.created', { n: await createFromInbox(ids) }))
 
   const submitByOrder = async () => {
     if (!byOrder) return
@@ -98,7 +104,7 @@ export default function InboxPage() {
           <Box sx={{ flexGrow: 1 }} />
           <Button size="small" color="error" disabled={busy} onClick={() => setConfirmDismiss(true)}>{t('inbox.dismiss')}</Button>
           <Button size="small" variant="contained" disabled={busy}
-            onClick={() => void act(async () => t('inbox.created', { n: await createFromInbox(ids) }))}>{t('inbox.create')}</Button>
+            onClick={() => (again ? setConfirmCreate(true) : void create())}>{t('inbox.create')}</Button>
         </Paper>
       )}
       {actionError && <Alert severity="error">{errorText(actionError)}</Alert>}
@@ -134,6 +140,7 @@ export default function InboxPage() {
                 )}
                 {items.map((i) => {
                   const cands = candidates.get(i.id) ?? []
+                  const same = twins.get(i.id)?.[0]
                   return (
                     <TableRow key={i.id} selected={selected.has(i.id)} sx={{ verticalAlign: 'top', '& td': { py: 1.75, px: 1.5, borderColor: centerListLook.rowBorder } }}>
                       {canManage && (
@@ -156,7 +163,13 @@ export default function InboxPage() {
                       <TableCell><Typography variant="body2">{i.test_name ?? t('center.empty')}</Typography></TableCell>
                       <TableCell>
                         <Stack spacing={0.75} sx={{ alignItems: 'flex-start' }}>
-                          {cands.length === 0 && <Typography variant="body2" color="text.secondary">{t('inbox.noCandidate')}</Typography>}
+                          {same && (
+                            <Box>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'warning.dark' }}>{t('inbox.twin', { date: formatKstDate(same.applications!.submitted_at ?? same.created_at) })}</Typography>
+                              <Button size="small" component={Link} to={`/admin/counsel/purchases/${same.id}`} state={{ back: '/admin/counsel/purchases/inbox' }}>{t('inbox.twinOpen')}</Button>
+                            </Box>
+                          )}
+                          {cands.length === 0 && !same && <Typography variant="body2" color="text.secondary">{t('inbox.noCandidate')}</Typography>}
                           {cands.map((c) => (
                             <Stack key={c.purchase.id} direction="row" sx={{ alignItems: 'center', gap: 1, width: '100%' }}>
                               {canManage && <Button size="small" variant="outlined" disabled={busy} onClick={() => void attach(i, c.purchase.id)}>{t('inbox.attach')}</Button>}
@@ -196,6 +209,14 @@ export default function InboxPage() {
         <DialogActions>
           <Button onClick={() => setByOrder(null)}>{t('session.dialog.close')}</Button>
           <Button variant="contained" disabled={!orderId.trim() || busy} onClick={() => void submitByOrder()}>{t('inbox.attach')}</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={confirmCreate} onClose={() => setConfirmCreate(false)} maxWidth="xs">
+        <DialogContent><Typography variant="body2">{t('inbox.twinConfirm', { n: again })}</Typography></DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmCreate(false)}>{t('inbox.keep')}</Button>
+          <Button variant="contained" disabled={busy} onClick={() => { setConfirmCreate(false); void create() }}>{t('inbox.create')}</Button>
         </DialogActions>
       </Dialog>
 

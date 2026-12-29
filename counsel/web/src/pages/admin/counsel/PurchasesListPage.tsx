@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import Toast from '@seorap-web/components/Toast.tsx'
@@ -31,10 +31,15 @@ export default function PurchasesListPage() {
   const initialToast = (location.state as { toast?: string } | null)?.toast
   const [notice, setNotice] = useState<Notice | null>(initialToast ? { message: initialToast, key: 0 } : null)
 
-  const load = useCallback(() => Promise.all([listPurchases(), listCenters(), countInbox()]).then(
-    ([rows, centers, inbox]) => { setData({ rows, centers, inbox, now: new Date() }); setError(null) },
-    (e: unknown) => setError(toCounselError(e)),
-  ), [])
+  // 여러 번 겹쳐 읽으면 마지막에 시작한 것만 화면에 쓴다
+  const turn = useRef(0)
+  const load = useCallback(() => {
+    const mine = ++turn.current
+    return Promise.all([listPurchases(), listCenters(), countInbox()]).then(
+      ([rows, centers, inbox]) => { if (mine === turn.current) { setData({ rows, centers, inbox, now: new Date() }); setError(null) } },
+      (e: unknown) => { if (mine === turn.current) setError(toCounselError(e)) },
+    )
+  }, [])
   useEffect(() => { void load() }, [load])
   // 다른 창에 다녀오면 그사이 센터가 바꾼 것을 다시 읽는다
   useEffect(() => {
@@ -66,11 +71,13 @@ export default function PurchasesListPage() {
       </Stack>
 
       {/* 이미 보이는 목록이 있으면 그대로 두고, 새로 읽지 못했다는 것만 알린다 */}
-      {error && (data ? <Alert severity="warning">{errorText(error)}</Alert> : <ErrorBox message={errorText(error)} />)}
+      {error && (data
+        ? <Alert severity="warning" action={<Button size="small" color="inherit" onClick={() => void load()}>{t('booking.reload')}</Button>}>{t('purchaseDetail.behind.read')}</Alert>
+        : <ErrorBox message={errorText(error)} />)}
       {!data && !error && <Loading />}
       {data && data.rows.length === 0 && <Typography variant="body2" color="text.secondary">{t('board.none')}</Typography>}
       {data && groups && data.rows.length > 0 && GROUPS
-        .filter((g) => groups[g].length > 0 || g === 'todo' || (FOLDED.includes(g) && g !== 'testOnly'))
+        .filter((g) => groups[g].length > 0 || g === 'todo' || (FOLDED.includes(g) && g !== 'testOnly') || params.get('group') === g)
         .map((g) => <BoardGroup key={g} group={g} items={groups[g]} centerName={centerName} now={data.now} target={params.get('group') === g} />)}
 
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)}

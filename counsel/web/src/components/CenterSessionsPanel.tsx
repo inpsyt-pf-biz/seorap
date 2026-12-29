@@ -50,7 +50,7 @@ export default function CenterSessionsPanel({ centerId }: { centerId: string }) 
                   {rows.map((r) => {
                     const a = r.purchases?.applications
                     const name = a?.client_name ?? a?.guardian_name ?? r.purchases?.naver_orderers?.name_masked ?? t('center.empty')
-                    const open = () => navigate(`/admin/counsel/purchases/${r.purchase_id}`, { state: { back: `/admin/counsel/centers/${centerId}` } })
+                    const open = () => navigate(`/admin/counsel/purchases/${r.purchase_id}?session=${r.id}`, { state: { back: `/admin/counsel/centers/${centerId}` } })
                     return (
                       <TableRow key={r.id} hover tabIndex={0} sx={{ cursor: 'pointer' }} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') open() }}>
                         <TableCell><Typography variant="body2" sx={{ fontWeight: 600 }}>{name}</Typography></TableCell>

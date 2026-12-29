@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Box, ButtonBase, Button, Paper, Stack, Typography } from '@mui/material'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
@@ -24,19 +24,27 @@ function BoardRow({ x, centerName, now }: RowProps) {
   const big = x.group === 'fresh'
   return (
     <Box component="li" sx={{ '& + &': { borderTop: `1px solid ${tokens.surface[200]}` } }}>
-      <ButtonBase component={Link} to={`/admin/counsel/purchases/${row.id}`} state={{ back: '/admin/counsel/purchases', session: x.session?.id }}
+      {/* 새 탭으로 열어도 목록에 적힌 회차가 열리게 회차를 주소에 넣는다 */}
+      <ButtonBase component={Link} to={`/admin/counsel/purchases/${row.id}${x.session ? `?session=${x.session.id}` : ''}`} state={{ back: '/admin/counsel/purchases' }}
         sx={{
-          width: '100%', pl: 2, pr: 6, py: 1.25, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '170px 268px minmax(0, 1fr) 150px' }, columnGap: 2, rowGap: 0.75, alignItems: 'center', textAlign: 'left',
+          width: '100%', pl: 2, pr: 6, py: 1.25, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', columnGap: 2, rowGap: 0.75, alignItems: 'center', textAlign: 'left',
           bgcolor: big ? tokens.teal[50] : undefined, '&:hover': { bgcolor: big ? tokens.teal[100] : tokens.surface[50] }, '& > div': { minWidth: 0 },
+          // 옆 메뉴가 자리를 차지하므로 창이 아니라 목록의 너비를 보고 칸을 나눈다
+          '@container (min-width: 520px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', alignItems: 'start' },
+          '@container (min-width: 880px)': { gridTemplateColumns: '170px 268px minmax(0, 1fr) 150px', alignItems: 'center' },
+          // 묶음의 둥근 테두리에 초점 표시가 잘리지 않게 안쪽에 그린다
+          '&.Mui-focusVisible': { outlineOffset: '-3px', borderRadius: tokens.radius.card },
         }}>
         <Box>
           <Typography component="div" noWrap sx={{ fontWeight: 700 }}>{clientLabel(row)}</Typography>
           {contact && <Sub>{contact}</Sub>}
+          {x.twin && <Typography variant="body2" sx={{ color: tokens.tone.warm.fg }}>{t('board.twin')}</Typography>}
         </Box>
         <Box>
-          {(c.tag || x.alsoFresh) && (
+          {(c.tag || x.alsoFresh || x.lateSeq) && (
             <Stack direction="row" sx={{ gap: 0.5, mb: 0.5, flexWrap: 'wrap' }}>
               {c.tag && <Tag tone={tokens.tone[c.tag.tone]}>{c.tag.label}</Tag>}
+              {x.lateSeq && <Tag tone={tokens.tone.caution}>{t('board.alsoLate', { n: x.lateSeq })}</Tag>}
               {x.alsoFresh && <Tag tone={tokens.tone.teal}>{t('board.alsoFresh')}</Tag>}
             </Stack>
           )}
@@ -66,15 +74,17 @@ export default function BoardGroup({ group, items, centerName, now, target }: Pr
   const [open, setOpen] = useState(!folds || target)
   const [count, setCount] = useState(folds ? PAGE : Infinity)
   const top = useRef<HTMLElement>(null)
+  // 같은 묶음을 다시 골라도(주소는 그대로) 펼치고 옮겨 가게 이동할 때마다 바뀌는 값을 본다
+  const { key } = useLocation()
   useEffect(() => {
     if (!target) return
     setOpen(true)
     top.current?.scrollIntoView({ block: 'start' })
-  }, [target])
+  }, [target, key])
   const help = HELP[group]
   const id = `group-${group}`
   const list = items.length > 0 && (
-    <Paper component="ul" sx={{ listStyle: 'none', m: 0, p: 0, borderRadius: tokens.radius.card, overflow: 'hidden' }}>
+    <Paper component="ul" sx={{ listStyle: 'none', m: 0, p: 0, borderRadius: tokens.radius.card, overflow: 'hidden', containerType: 'inline-size' }}>
       {items.slice(0, count).map((x) => <BoardRow key={x.row.id} x={x} centerName={centerName} now={now} />)}
     </Paper>
   )
@@ -106,7 +116,7 @@ export default function BoardGroup({ group, items, centerName, now, target }: Pr
         <Typography component="h2" id={id} sx={{ fontWeight: 700, fontSize: 18, display: 'flex', gap: 1 }}>{groupLabel(group)}{number}</Typography>
         {help && <Sub>{t(help, { n: APPLICATION_NUDGE_DAYS })}</Sub>}
       </Stack>
-      {list || <Sub>{t('board.todoNone')}</Sub>}
+      {list || <Sub>{t(group === 'todo' ? 'board.todoNone' : 'board.empty')}</Sub>}
     </Box>
   )
 }

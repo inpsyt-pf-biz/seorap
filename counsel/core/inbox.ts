@@ -31,6 +31,22 @@ export function maskedNameMatches(masked: string | null | undefined, name: strin
   return masked[0] === n[0] && (n.length < 3 || masked[masked.length - 1] === n[n.length - 1])
 }
 
+type Client = Pick<InboxItem, 'client_name' | 'guardian_name' | 'client_phone' | 'guardian_phone'>
+const nameOf = (c: Client) => (c.client_name ?? c.guardian_name ?? '').replace(/\s/g, '')
+const phonesOf = (c: Client) => [c.client_phone, c.guardian_phone].map((v) => (v ?? '').replace(/\D/g, '')).filter((v) => v.length >= 9)
+
+// 같은 고객으로 보는 기준: 상담받을 사람의 이름이 같고, 본인이나 보호자의 번호 가운데 하나가 같다.
+// 번호만 같으면 한 보호자가 두 자녀를 신청한 것일 수 있다
+export function sameClient(a: Client, b: Client): boolean {
+  const phones = phonesOf(b)
+  return nameOf(a) !== '' && nameOf(a) === nameOf(b) && phonesOf(a).some((p) => phones.includes(p))
+}
+
+// 대기함의 신청서와 같은 고객이 이미 신청한 구매 건. 최근에 신청한 것부터
+export const inboxTwins = (item: InboxItem, purchases: PurchaseRow[]): PurchaseRow[] =>
+  purchases.filter((p) => p.applications && sameClient(item, p.applications))
+    .sort((a, b) => Date.parse(b.applications!.submitted_at ?? b.created_at) - Date.parse(a.applications!.submitted_at ?? a.created_at))
+
 export type Candidate = { purchase: PurchaseRow; score: number; reasons: ('phone' | 'name' | 'type' | 'date')[] }
 
 const DAY = 24 * 60 * 60 * 1000

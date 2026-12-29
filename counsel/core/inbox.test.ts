@@ -1,5 +1,5 @@
 import { assertEquals } from '@std/assert'
-import { inboxCandidates, maskedNameMatches, type InboxItem } from './inbox.ts'
+import { inboxCandidates, inboxTwins, maskedNameMatches, sameClient, type InboxItem } from './inbox.ts'
 import type { PurchaseRow } from './purchases.ts'
 
 const purchase = (id: string, opts: { name?: string; tel?: string; type?: PurchaseRow['purchase_type']; paid?: string; hasApp?: boolean }): PurchaseRow => ({
@@ -22,6 +22,24 @@ Deno.test('가린 이름 맞추기: 길이·첫 글자·끝 글자', () => {
   assertEquals(maskedNameMatches('거*호', '거보'), false)
   assertEquals(maskedNameMatches('이*', '이샘'), true)
   assertEquals(maskedNameMatches(null, '이샘'), false)
+})
+
+Deno.test('같은 고객: 이름이 같고 본인이나 보호자의 번호가 하나라도 같을 때', () => {
+  const c = (client_name: string | null, client_phone: string | null, guardian_name: string | null = null, guardian_phone: string | null = null) => ({ client_name, client_phone, guardian_name, guardian_phone })
+  assertEquals(sameClient(c('김예시', '010-0000-0001'), c('김 예시', '01000000001')), true)
+  assertEquals(sameClient(c('김예시', null, '김보호', '010-0000-0002'), c('김예시', '010-0000-0002')), true)
+  // 한 보호자가 두 자녀를 신청한 경우, 이름만 같은 경우, 비어 있는 경우
+  assertEquals(sameClient(c('김첫째', null, '김보호', '010-0000-0002'), c('김둘째', null, '김보호', '010-0000-0002')), false)
+  assertEquals(sameClient(c('김예시', '010-0000-0001'), c('김예시', '010-0000-0009')), false)
+  assertEquals([sameClient(c(null, null), c(null, null)), sameClient(c('김예시', null), c('김예시', null))], [false, false])
+})
+
+Deno.test('대기함의 신청서와 같은 고객이 이미 신청한 건을 최근 순으로 찾는다', () => {
+  const applied = (id: string, submitted_at: string, client_name = '거너더') => {
+    const p = purchase(id, { hasApp: true })
+    return { ...p, applications: { ...p.applications!, client_name, client_phone: '01000001999', submitted_at } }
+  }
+  assertEquals(inboxTwins(item, [applied('old', '2026-09-01T00:00:00Z'), applied('new', '2026-10-04T00:00:00Z'), applied('other', '2026-10-04T00:00:00Z', '노도로'), purchase('none', { tel: '010-****-1999' })]).map((p) => p.id), ['new', 'old'])
 })
 
 Deno.test('후보: 연락처 끝 4자리·이름이 맞는 건만, 점수 순, 신청서가 이미 있으면 뺀다', () => {

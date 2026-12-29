@@ -4,7 +4,8 @@ import { t, type CopyKey } from './copy.ko.ts'
 import { dayDiff } from './dateRange.ts'
 import { examSummary } from './exams.ts'
 import { orderStatusText, orderTone } from './naverOrder.ts'
-import { APPLICATION_NUDGE_DAYS, examDeadline, requestBlock, requestBlockText, sessionStatusLabel, type ListedSession, type PurchaseRow, type RequestBlock } from './purchases.ts'
+import { sameClient } from './inbox.ts'
+import { APPLICATION_NUDGE_DAYS, examDeadline, requestBlock, requestBlockText, sessionStatusLabel, type ApplicationSummary, type ListedSession, type PurchaseRow, type RequestBlock } from './purchases.ts'
 import { isFresh, isOver, requestDue, requestState, type RequestState } from './request.ts'
 import { formatKstDate } from '../../supabase/functions/_shared/core/time.ts'
 
@@ -13,8 +14,8 @@ export const GROUPS = ['todo', 'calling', 'fresh', 'booked', 'waiting', 'complet
 export type GroupKey = (typeof GROUPS)[number]
 export const FOLDED: readonly GroupKey[] = ['completed', 'cancelled', 'testOnly']
 
-// 내가 할 일의 까닭. 앞에 있을수록 급하다
-export const TODO_KINDS = ['exam', 'claim', 'review', 'reassign', 'assign', 'blocked', 'application', 'over'] as const
+// 내가 할 일의 까닭. 앞에 있을수록 급하다. 취소나 반품은 다른 할 일을 소용없게 만들 수 있어 맨 앞에 둔다
+export const TODO_KINDS = ['claim', 'review', 'closed', 'exam', 'reassign', 'assign', 'blocked', 'application', 'over'] as const
 export type TodoKind = (typeof TODO_KINDS)[number]
 
 export type BoardItem = {
@@ -30,18 +31,29 @@ export type BoardItem = {
   waited: number
   // 할 일로 올라온 건의 다른 회차에, 아직 열어 보지 않은 새 일정이 있다
   alsoFresh: boolean
+  // 연락 기한이 지난 다른 회차. 대표 회차에 가려 놓치지 않게 함께 알린다
+  lateSeq: number | null
+  // 아직 끝나지 않은 다른 구매 건에 같은 고객이 있다(구글폼과 서랍에 두 번 신청한 경우)
+  twin: boolean
 }
 
 // 한 건에 회차가 여럿일 때 대표를 고르는 순서. 묶음이 화면에 나오는 순서와는 다르다(새로 확정된 일정은 연락 중보다 먼저 알린다)
 const PICK: GroupKey[] = ['todo', 'fresh', 'calling', 'booked', 'waiting', 'completed', 'cancelled']
 type Judged = Pick<BoardItem, 'group' | 'todo' | 'session' | 'request' | 'due'>
+type Source = Pick<PurchaseRow, 'paid_at' | 'created_at' | 'sessions'> & {
+  applications: Pick<ApplicationSummary, 'client_phone' | 'guardian_phone' | 'consent_third_party' | 'submitted_at'> | null
+  purchase_tests: { exam_status: string }[]
+}
 
-export function boardItem(row: PurchaseRow, now: Date): BoardItem {
+const waitedDays = (row: Pick<PurchaseRow, 'paid_at' | 'created_at'>, now: Date) => dayDiff(formatKstDate(row.paid_at ?? row.created_at), formatKstDate(now.toISOString()))
+
+// 회차마다 어느 묶음에 들어갈지 정하고, 먼저 손대야 하는 회차부터 늘어놓는다
+function judged(row: Source, now: Date): Judged[] {
   const a = row.applications
   const block = requestBlock(a)
   const submittedAt = a ? a.submitted_at ?? row.created_at : null
   const today = formatKstDate(now.toISOString())
-  const waited = dayDiff(formatKstDate(row.paid_at ?? row.created_at), today)
+  const waited = waitedDays(row, now)
 
   const judge = (s: ListedSession): Judged => {
     const request = requestState(s, s.events)
@@ -62,15 +74,31 @@ export function boardItem(row: PurchaseRow, now: Date): BoardItem {
   }
 
   const rank = (x: Judged) => PICK.indexOf(x.group) * 10 + (x.todo ? TODO_KINDS.indexOf(x.todo) : 0)
-  const all = [...row.sessions].sort((x, y) => x.seq - y.seq).map(judge)
-  const top = all.reduce<Judged | null>((best, x) => (best && rank(best) <= rank(x) ? best : x), null)
-  const rest = { row, block, waited, alsoFresh: false }
-  // 주문이 취소되거나 바뀐 건은 상담이 어떤 상태든 먼저 확인한다. 더 급한 할 일(검사 기한)이 있으면 그것이 먼저다
+  // 같은 순위면 앞으로의 상담은 먼저 오는 것, 끝난 상담은 마지막 것을 고른다
+  const tie = (x: Judged) => x.group === 'completed' ? -ms(x.session!.scheduled_at) : x.group === 'cancelled' ? -ms(x.request!.stopped?.at) : x.session!.status === 'confirmed' ? ms(x.session!.scheduled_at) : 0
+  return [...row.sessions].sort((x, y) => x.seq - y.seq).map(judge).sort((x, y) => rank(x) - rank(y) || tie(x) - tie(y))
+}
+
+// 대표 회차. 상세를 회차 없이 열었을 때도 목록과 같은 회차가 먼저 보이게 함께 쓴다
+export const leadSession = (row: Source, now: Date): ListedSession | null => judged(row, now)[0]?.session ?? null
+
+export function boardItem(row: PurchaseRow, now: Date): BoardItem {
+  const block = requestBlock(row.applications)
+  const waited = waitedDays(row, now)
+  const all = judged(row, now)
+  const base: Judged = all[0] ?? { group: 'testOnly', todo: null, session: null, request: null, due: null }
+  // 주문이 취소되거나 바뀐 건은 상담이 어떤 상태든 먼저 확인한다
   const n = row.naver_product_orders
-  const order: TodoKind | null = n && orderTone(n.product_order_status, n.claim_status) === 'warning' ? 'claim' : n?.needs_review ? 'review' : null
-  const base: Judged = top ?? { group: 'testOnly', todo: null, session: null, request: null, due: null }
-  const picked: Judged = order && !(base.todo && TODO_KINDS.indexOf(base.todo) < TODO_KINDS.indexOf(order)) ? { ...base, group: 'todo', todo: order } : base
-  return { ...rest, ...picked, alsoFresh: picked.group === 'todo' && all.some((x) => x.group === 'fresh') }
+  const tone = n && orderTone(n.product_order_status, n.claim_status)
+  // 취소나 반품이 끝난 주문에 센터를 정하지 않은 상담이 남아 있으면, 다른 센터에 요청하지 않고 상담도 취소하게 한다
+  const left = base.session?.status === 'unassigned' || base.session?.status === 'unable'
+  const order: TodoKind | null = tone === 'warning' ? 'claim' : n?.needs_review ? 'review' : tone === 'closed' && left ? 'closed' : null
+  const picked: Judged = order ? { ...base, group: 'todo', todo: order } : base
+  return {
+    row, block, waited, twin: false, ...picked,
+    alsoFresh: picked.group === 'todo' && all.some((x) => x.group === 'fresh'),
+    lateSeq: all.find((x) => x.session !== picked.session && x.group === 'calling' && x.due?.late)?.session?.seq ?? null,
+  }
 }
 
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : 0)
@@ -96,6 +124,8 @@ export type Board = Record<GroupKey, BoardItem[]>
 export function board(rows: PurchaseRow[], now: Date): Board {
   const out = Object.fromEntries(GROUPS.map((g) => [g, [] as BoardItem[]])) as Board
   for (const r of rows) { const x = boardItem(r, now); out[x.group].push(x) }
+  const live = GROUPS.filter((g) => !FOLDED.includes(g)).flatMap((g) => out[g]).filter((x) => x.row.applications)
+  for (const x of live) x.twin = live.some((y) => y !== x && sameClient(x.row.applications!, y.row.applications!))
   for (const g of GROUPS) {
     const keys = new Map(out[g].map((x) => [x, sortKey(x)]))
     out[g].sort((x, y) => { const a = keys.get(x)!, b = keys.get(y)!; return a[0] - b[0] || (a[1] ?? 0) - (b[1] ?? 0) })
@@ -138,9 +168,9 @@ export function boardText(x: BoardItem, centerName: (id: string) => string | und
         case 'reassign': return line(t('request.again'), { tag, ...waiting, sideSub: under(t(r?.stopped?.byCenter ? 'request.declined' : 'request.unable', { center: center! })) })
         case 'blocked': return line(requestBlockText(x.block!), { tag, sideSub: seq })
         case 'application': return line(t('board.application', { n: x.waited }), { tag, sideSub: under(t('request.noApplication')) })
-        case 'claim': case 'review': {
+        case 'claim': case 'review': case 'closed': {
           const n = row.naver_product_orders!
-          return line(t(`board.${x.todo as 'claim' | 'review'}`), {
+          return line(t(`board.${x.todo as 'claim' | 'review' | 'closed'}`), {
             tag: { label: orderStatusText(n.product_order_status, n.claim_status) ?? t('naver.review'), tone: 'caution' },
             sideSub: under(s ? sessionStatusLabel(s.status) : null, center),
           })

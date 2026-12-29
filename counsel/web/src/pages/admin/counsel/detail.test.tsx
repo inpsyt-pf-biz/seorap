@@ -42,9 +42,9 @@ const state = (caps: string[]): SessionState => ({
 const ALL = ['session.assign', 'session.manage', 'purchase.manage', 'note.write']
 let go: ReturnType<typeof useNavigate>
 function Go() { go = useNavigate(); return null }
-const open = async (d: PurchaseDetail, caps = ALL) => {
+const open = async (d: PurchaseDetail, caps = ALL, search = '') => {
   vi.mocked(getPurchaseDetail).mockResolvedValue(d)
-  render(<SessionContext value={{ state: state(caps), signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={['/admin/counsel/purchases/p1']}><App /><Go /></MemoryRouter></SessionContext>)
+  render(<SessionContext value={{ state: state(caps), signIn: async () => true, signOut: async () => {} }}><MemoryRouter initialEntries={[`/admin/counsel/purchases/p1${search}`]}><App /><Go /></MemoryRouter></SessionContext>)
   await screen.findByRole('heading', { level: 1 })
 }
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -216,6 +216,46 @@ describe('확정된 상담', () => {
     cleanup()
     await open({ ...d, events: d.events.map((e) => ({ ...e, by_center: false })) })
     expect(markSessionSeen).not.toHaveBeenCalled()
+  })
+  it('뒤에 열어 둔 탭은 본 것으로 남기지 않고, 화면이 보일 때 남긴다', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const d = booked('2027-01-06T10:00:00Z')
+    await open(d)
+    expect(top()).toContain('1월 6일')
+    expect(markSessionSeen).not.toHaveBeenCalled()
+    seen.mockRestore()
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(markSessionSeen).toHaveBeenCalledWith('s1', d.events[0].id))
+  })
+  it('회차가 여럿이면 주소에 적힌 회차를, 없으면 새로 확정된 회차를 먼저 보인다', async () => {
+    const d = booked('2027-01-06T10:00:00Z')
+    const two = { ...d, sessions: [session({ id: 's0', seq: 1 }), { ...d.sessions[0], seq: 2 }], events: [...d.events, { ...sent, session_id: 's0' }] }
+    await open(two)
+    expect(top()).toContain('1월 6일')
+    cleanup()
+    await open(two, ALL, '?session=s0')
+    expect(top()).not.toContain('1월 6일')
+  })
+  it('취소 요청이 들어왔거나 취소된 주문에 상담이 남아 있으면 맨 위에 알린다', async () => {
+    const naver = (product_order_status: string, claim_status: string | null) => ({ product_order_status, claim_status, needs_review: false }) as PurchaseDetail['naver']
+    await open(detail({ naver: naver('PAYED', 'CANCEL_REQUEST') }))
+    expect(screen.getByText('네이버 스마트스토어에서 요청 내용을 먼저 확인해 주세요').parentElement!.textContent).toContain('취소 요청')
+    cleanup()
+    await open(detail({ naver: naver('CANCELED', null), sessions: [session({ status: 'unable' })] }))
+    expect(screen.getByText(/상담도 취소해 주세요/)).toBeTruthy()
+    cleanup()
+    await open(detail({ naver: naver('CANCELED', null), sessions: [session({ status: 'cancelled' })] }))
+    expect(screen.queryByText(/상담도 취소해 주세요/)).toBeNull()
+  })
+  it('겹쳐 읽으면 앞선 읽기가 늦게 실패해도 예전 화면이라고 하지 않는다', async () => {
+    await open(booked('2027-01-06T10:00:00Z'))
+    let fail!: (e: Error) => void
+    vi.mocked(getPurchaseDetail).mockImplementationOnce(() => new Promise((_, no) => { fail = no }))
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(getPurchaseDetail).toHaveBeenCalledTimes(3))
+    await act(async () => { fail(new CounselError('generic', null)) })
+    expect(screen.queryByText(/새로 읽지 못했어요/)).toBeNull()
   })
   it('상담일이 지나면 상담 완료를 바로 누를 수 있다', async () => {
     await open(booked('2026-12-28T10:00:00Z'))

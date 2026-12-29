@@ -107,8 +107,9 @@ export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDet
     run<PurchaseDetail['orderer']>(supabase.from('naver_orderers').select('name_masked, tel_masked').eq('purchase_id', purchaseId).maybeSingle()),
     run<PurchaseDetail['settlement']>(supabase.from('naver_settlements')
       .select('expected_settlement_amount, payment_commission, channel_commission, sale_commission, shopping_interlock_commission').eq('purchase_id', purchaseId).maybeSingle()),
-    run<(Omit<SessionDetail, 'seen'> & { session_seen: { event_id: number } | null })[]>(supabase.from('sessions')
-      .select('id, seq, status, center_id, scheduled_at, duration_min, method, assigned_at, version, session_seen(event_id)').eq('purchase_id', purchaseId).order('seq')),
+    // 회차와 그 기록은 한 번에 읽는다. 따로 읽으면 그사이 센터가 바꿨을 때 옛 일시를 보이면서 새 기록까지 본 것이 된다
+    run<(Omit<SessionDetail, 'seen'> & { session_seen: { event_id: number } | null; session_events: SessionEvent[] })[]>(supabase.from('sessions')
+      .select(`id, seq, status, center_id, scheduled_at, duration_min, method, assigned_at, version, session_seen(event_id), session_events(${SESSION_EVENT_COLUMNS})`).eq('purchase_id', purchaseId).order('seq')),
     run<PurchaseNote[]>(supabase.from('purchase_notes').select('id, body, author, created_at').eq('purchase_id', purchaseId).order('created_at', { ascending: false })),
     run<PurchaseTest[]>(supabase.from('purchase_tests').select(PURCHASE_TEST_COLUMNS).eq('purchase_id', purchaseId).order('unit_no').order('created_at')),
     run<{ template_id: string; template_version: number; extra: AnswerItem[]; availability: LedgerAvailability | null; form_templates: { name: string } } | null>(
@@ -118,13 +119,11 @@ export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDet
   const answers = answerRow
     ? { template_id: answerRow.template_id, template_name: answerRow.form_templates.name, template_version: answerRow.template_version, extra: answerRow.extra, availability: answerRow.availability }
     : null
-  const sessions = sessionRows.map(({ session_seen, ...s }) => ({ ...s, seen: session_seen?.event_id ?? null }))
-  const [log, members] = await Promise.all([
-    sessions.length === 0 ? [] : run<SessionEvent[]>(supabase.from('session_events')
-      .select(SESSION_EVENT_COLUMNS).in('session_id', sessions.map((x) => x.id)).order('at', { ascending: false }).order('id', { ascending: false })),
-    listCenterMembers(),
-  ])
-  const events = log.map((e) => ({ ...e, by_center: isCenter(members, e) }))
+  const sessions = sessionRows.map(({ session_seen, session_events: _events, ...s }) => ({ ...s, seen: session_seen?.event_id ?? null }))
+  const members = await listCenterMembers()
+  const events = sessionRows.flatMap((s) => s.session_events)
+    .sort((x, y) => Date.parse(y.at) - Date.parse(x.at) || y.id - x.id)
+    .map((e) => ({ ...e, by_center: isCenter(members, e) }))
   const people = [...new Set([...events.map((e) => e.actor), ...notes.map((n) => n.author)].filter((x): x is string => !!x))]
   const profiles = people.length === 0 ? [] : await run<{ user_id: string; display_name: string }[]>(
     supabase.from('profiles').select('user_id, display_name').in('user_id', people),
