@@ -61,7 +61,7 @@ export type SessionEvent = {
   session_id: string
   at: string
   actor: string | null
-  kind: 'created' | 'imported' | 'assigned' | 'reassigned' | 'status_changed' | 'rescheduled' | 'missed_call' | 'call_undone'
+  kind: 'created' | 'imported' | 'assigned' | 'reassigned' | 'status_changed' | 'rescheduled' | 'missed_call' | 'call_undone' | 'center_note'
   from_status: string | null
   to_status: string | null
   from_center: string | null

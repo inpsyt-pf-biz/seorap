@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react'
 import { Alert, Box, Divider, Stack, Typography } from '@mui/material'
 import { formatKstDateTime } from '@seorap-core/time.ts'
+import { dayText, preferredMethodText, splitSchedule } from '@counsel-core/booking.ts'
 import { t, type CopyKey } from '@counsel-core/copy.ko.ts'
 import { naverCodeLabel, won } from '@counsel-core/naverOrder.ts'
 import { purchaseTypeLabel } from '@counsel-core/purchases.ts'
 import type { PurchaseDetail } from '../lib/api'
+import { Field } from './center/ui'
+import WishGrid from './WishGrid'
 
 // 구매 건 상세 페이지의 신청서·네이버 주문 탭. 칸 이름표와 빈 값 표시(-)를 한곳에서 맞춘다.
 export function Row({ label, value }: { label: CopyKey; value: ReactNode }) {
@@ -38,12 +41,10 @@ export function Section({ title, note, children }: { title: CopyKey; note?: Copy
   )
 }
 
+// 이름·연락처처럼 왼쪽 고객 칸에 있는 것은 빼고, 신청한 내용만 보인다
 const APP_FIELDS: [CopyKey, string][] = [
-  ['application.field.clientName', 'client_name'], ['application.field.clientPhone', 'client_phone'], ['application.field.clientBirth', 'client_birth'],
-  ['application.field.residence', 'residence'], ['application.field.school', 'school'], ['application.field.guardianName', 'guardian_name'],
-  ['application.field.guardianPhone', 'guardian_phone'], ['application.field.testName', 'test_name'], ['application.field.counselField', 'counsel_field'],
-  ['application.field.preferredMethod', 'preferred_method'], ['application.field.preferredSchedule', 'preferred_schedule'], ['application.field.reason', 'reason'],
-  ['application.field.expectation', 'expectation'], ['application.field.counselingExperience', 'counseling_experience'], ['application.field.requestNote', 'request_note'],
+  ['application.field.reason', 'reason'], ['application.field.expectation', 'expectation'], ['application.field.counselField', 'counsel_field'],
+  ['application.field.counselingExperience', 'counseling_experience'], ['application.field.requestNote', 'request_note'], ['application.field.testName', 'test_name'],
 ]
 
 const PURCHASE_FIELDS: [CopyKey, 'product_name' | 'test_option' | 'counsel_option' | 'purchase_memo' | 'admin_memo'][] = [
@@ -55,24 +56,42 @@ const yesNo = (v: unknown) => t(v ? 'application.yes' : 'application.no')
 const when = (v: string | null | undefined) => (v ? formatKstDateTime(v) : null)
 const count = (n: number | null | undefined) => (n === null || n === undefined ? null : String(n))
 
-export function ApplicationTab({ d }: { d: PurchaseDetail }) {
+// 고객이 원하는 때: 서랍 신청서에서 고른 요일과 시간대는 표로, 그 밖의 신청서는 적은 글 그대로 보인다
+function WishSection({ d, seq }: { d: PurchaseDetail; seq: number }) {
+  const text = (k: string) => (typeof d.application?.[k] === 'string' ? (d.application[k] as string) : null)
+  const { available, wish } = splitSchedule(text('preferred_schedule'), text('preferred_method'), seq)
+  const picked = d.answers?.availability
+  return (
+    <Stack direction={{ xs: 'column', lg: 'row' }} sx={{ gap: { xs: 0, lg: 4 } }}>
+      <Box sx={{ width: { lg: 170 }, flexShrink: 0 }}>
+        <Field label={t('booking.wish')}>{wish}</Field>
+        <Field label={t('application.field.preferredMethod')}>{preferredMethodText(text('preferred_method'))}</Field>
+        <Field label={t('application.since')}>{picked?.start_date && dayText(picked.start_date)}</Field>
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Field label={t('application.available')}>{picked && picked.cells.length > 0 ? <WishGrid cells={picked.cells} /> : available}</Field>
+      </Box>
+    </Stack>
+  )
+}
+
+export function ApplicationTab({ d, seq }: { d: PurchaseDetail; seq: number }) {
   const a = d.application
   return (
     <Stack spacing={2}>
-      <Section title="purchaseForm.application">
-        {!a && <Typography variant="body2" color="text.secondary">{t('application.none')}</Typography>}
-        {a && (
-          <>
-            <Row label="application.field.submittedAt" value={typeof a.submitted_at === 'string' ? formatKstDateTime(a.submitted_at) : null} />
-            {APP_FIELDS.map(([label, key]) => <Row key={key} label={label} value={a[key] as string | null} />)}
-            <Row label="application.field.consent" value={yesNo(a.consent_third_party)} />
-            <Row label="application.field.refund" value={yesNo(a.refund_policy_checked)} />
-            {d.answers && (
-              <Row label="application.template" value={t('application.templateValue', { name: d.answers.template_name, n: d.answers.template_version })} />
-            )}
-          </>
-        )}
-      </Section>
+      {!a && <Typography variant="body2" color="text.secondary">{t('application.none')}</Typography>}
+      {a && <WishSection d={d} seq={seq} />}
+      {a && (
+        <Section title="purchaseForm.application">
+          {APP_FIELDS.map(([label, key]) => <Row key={key} label={label} value={a[key] as string | null} />)}
+          <Row label="application.field.submittedAt" value={typeof a.submitted_at === 'string' ? formatKstDateTime(a.submitted_at) : null} />
+          <Row label="application.field.consent" value={yesNo(a.consent_third_party)} />
+          <Row label="application.field.refund" value={yesNo(a.refund_policy_checked)} />
+          {d.answers && (
+            <Row label="application.template" value={t('application.templateValue', { name: d.answers.template_name, n: d.answers.template_version })} />
+          )}
+        </Section>
+      )}
       {d.answers && d.answers.extra.length > 0 && (
         <Section title="application.answers" note="application.answersNote">
           {d.answers.extra.map((x) => <AnswerRow key={x.id} label={x.label} value={x.value} />)}

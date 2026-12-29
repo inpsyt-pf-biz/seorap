@@ -35,7 +35,6 @@ export default function NotesPanel({ purchaseId, notes, names, canWrite, onChang
 
   return (
     <Stack spacing={1.5}>
-      <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{t('notes.title')}</Typography>
       {canWrite && (
         <Stack spacing={1}>
           {error && <Alert severity="error">{errorText(error)}</Alert>}

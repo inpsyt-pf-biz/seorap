@@ -30,6 +30,7 @@ function fixture(): Tables {
     centers: [center(HQ, '인싸이트', 'active', true), center(MAUM, '마음숲', 'active'), center(HAEBOM, '해봄', 'active'), center(PAUSED, '푸른길', 'paused')],
     profiles: [{ user_id: ADMIN, display_name: '김관리' }],
     center_counselors: [],
+    center_members: [{ user_id: ADMIN, center_id: HQ }],
     purchases: [purchase('p1', '2026-10-01T00:00:00+00:00'), purchase('p2', '2026-10-03T00:00:00+00:00', null), purchase('p3', '2026-10-02T00:00:00+00:00')],
     applications: [{ purchase_id: 'p1', client_name: '가나다', client_phone: '010-0000-1032', guardian_name: null, consent_third_party: true, test_name: 'K-CBCL', submitted_at: '2026-10-01T01:00:00+00:00' }],
     application_sensitive: [],
@@ -122,6 +123,20 @@ describe('쓰기: SQL 함수와 같은 규칙', () => {
     const kinds = db.tables.session_events.filter((e) => e.id !== 1).map((e) => [e.session_id, e.kind, e.to_center, e.note])
     expect(kinds).toEqual([['s2', 'assigned', MAUM, '메모'], ['s1', 'reassigned', HAEBOM, null]])
     expect(db.tables.sessions.find((s) => s.id === 's1')).toMatchObject({ status: 'requested', center_id: HAEBOM, version: 2 })
+  })
+
+  it('맡기 어렵다고 한 센터에도 다시 요청할 수 있다', async () => {
+    await api.updateSession('s1', 1, 'unable', null, null, null, '맡을 상담사가 없어요')
+    expect(await api.assignSessions(['s1'], MAUM, '')).toEqual({ assigned: 1, skipped: 0, blocked: [] })
+    expect(db.tables.sessions.find((s) => s.id === 's1')).toMatchObject({ status: 'requested', center_id: MAUM })
+  })
+
+  it('센터에 남긴 말: 요청했거나 확정된 상담에만, 비우면 지운 것이 되고 회차의 version 은 그대로다', async () => {
+    await api.setCenterNote('s1', ' 주차 안내 ')
+    await api.setCenterNote('s3', ' ')
+    expect(db.tables.session_events.slice(1).map((e) => [e.session_id, e.kind, e.to_center, e.note])).toEqual([['s1', 'center_note', MAUM, '주차 안내'], ['s3', 'center_note', MAUM, null]])
+    expect(db.tables.sessions.find((s) => s.id === 's1')!.version).toBe(1)
+    for (const id of ['s2', 's4']) await expect(api.setCenterNote(id, '말')).rejects.toMatchObject({ code: 'INVALID_TRANSITION' })
   })
 
   it('예약 확정 → 변경 → 상담 완료. 일시·사유가 없거나 상태가 맞지 않으면 거부', async () => {

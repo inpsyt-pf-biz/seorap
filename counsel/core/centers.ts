@@ -42,9 +42,10 @@ export type Center = {
   version: number
   created_at: string
   updated_at: string
-  // 배정·완료 건수. 구매 건과 상담 장부가 생기는 단계(MVP-1)에서 목록 조회가 채운다. 그 전에는 0으로 본다.
+  // 상담 장부에서 센 건수(center_stats): 취소를 뺀 모두, 상담 완료, 예약 요청과 확정. 목록 조회가 채우고, 없으면 0으로 본다
   assigned_count?: number
   completed_count?: number
+  open_count?: number
 }
 
 export const CENTER_COLUMNS =

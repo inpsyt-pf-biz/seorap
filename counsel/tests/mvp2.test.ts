@@ -132,7 +132,8 @@ Deno.test({
       assertEquals((await update(manager, s, 'unable')).error?.message, 'COUNSEL:INVALID_INPUT')
       assertEquals((await update(manager, s, 'unable', null, '상담사 일정 없음')).error, null)
       s = await session(p)
-      // 같은 센터로는 건너뛰고, 다른 센터로는 다시 배정된다
+      // 맡기 어렵다고 한 센터에도 다시 요청할 수 있고, 이미 요청한 센터로 또 보내면 건너뛴다
+      assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[0].id, p_note: '' })).data, { assigned: 1, skipped: 0, blocked: [] })
       assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[0].id, p_note: '' })).data, { assigned: 0, skipped: 1, blocked: [] })
       assertEquals((await manager.rpc('rpc_assign_sessions', { p_session_ids: [s.id], p_center_id: centers[1].id, p_note: '' })).data, { assigned: 1, skipped: 0, blocked: [] })
       s = await session(p)

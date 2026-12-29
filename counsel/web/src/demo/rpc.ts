@@ -203,7 +203,7 @@ type Params = Record<string, unknown>
 export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
   my_context: (db) => db.context,
 
-  // 미배정·예약 요청·상담 불가 회차를 운영 중인 센터에 배정(같은 센터면 건너뜀). 배정하면 예약 요청이 되고 예약 일시는 지운다.
+  // 미배정·예약 요청·상담 불가 회차를 운영 중인 센터에 배정(이미 그 센터에 요청한 회차는 건너뜀). 배정하면 예약 요청이 되고 예약 일시는 지운다.
   // 신청서·제3자 제공 동의·전화번호가 없는 회차는 배정하지 않고 이유를 돌려준다
   rpc_assign_sessions(db, p) {
     need(db, 'session.assign')
@@ -215,7 +215,7 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
     const blocked: { session_id: unknown; reason: string }[] = []
     const targets = tbl(db, 'sessions').filter((s) => ids.includes(s.id as string)).sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))
     for (const s of targets) {
-      if (!['unassigned', 'requested', 'unable'].includes(s.status as string) || s.center_id === centerId) continue
+      if (!['unassigned', 'requested', 'unable'].includes(s.status as string) || (s.status === 'requested' && s.center_id === centerId)) continue
       const app = tbl(db, 'applications').find((a) => a.purchase_id === s.purchase_id) as unknown as Parameters<typeof requestBlock>[0] | undefined
       const reason = requestBlock(app ?? null)
       if (reason) {
@@ -232,6 +232,17 @@ export const RPC: Record<string, (db: DemoDb, p: Params) => unknown> = {
       assigned++
     }
     return { assigned, skipped: ids.length - assigned - blocked.length, blocked }
+  },
+
+  // 요청을 보냈거나 확정된 상담에 센터가 볼 말을 남긴다. 비우면 지운 것이 된다
+  rpc_set_center_note(db, p) {
+    need(db, 'session.assign')
+    const note = blank(p.p_note)
+    if (tooLong(note, 500)) fail('INVALID_INPUT', 'note too long')
+    const s = tbl(db, 'sessions').find((x) => x.id === p.p_session_id) ?? fail('NOT_FOUND')
+    if (!['requested', 'confirmed'].includes(s.status as string)) fail('INVALID_TRANSITION')
+    addEvent(db, { session_id: s.id, kind: 'center_note', from_center: s.center_id, to_center: s.center_id, note })
+    return tbl(db, 'session_events').at(-1)!.id
   },
 
   // 상담 진행 바꾸기. 할 수 있는 일은 상태마다 정해져 있다(core/sessions.ts 와 같다)

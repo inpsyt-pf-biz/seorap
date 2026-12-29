@@ -21,16 +21,16 @@ export function getMyContext(): Promise<MyContext> {
   return run<MyContext>(supabase.rpc('my_context'))
 }
 
-// 본사 행은 센터 목록에 보이지 않는다. 상담 완료/배정 건수는 장부에서 센 값(center_stats)을 붙인다.
+// 본사 행은 센터 목록에 보이지 않는다. 상담 건수는 장부에서 센 값(center_stats)을 붙인다.
 export async function listCenters(): Promise<Center[]> {
   const [centers, stats] = await Promise.all([
     run<Center[]>(supabase.from('centers').select(CENTER_COLUMNS).eq('is_headquarters', false).order('name')),
-    run<{ center_id: string; assigned_count: number; completed_count: number }[]>(
-      supabase.from('center_stats').select('center_id, assigned_count, completed_count'),
+    run<{ center_id: string; assigned_count: number; completed_count: number; open_count: number }[]>(
+      supabase.from('center_stats').select('center_id, assigned_count, completed_count, open_count'),
     ),
   ])
-  const byId = new Map(stats.map((s) => [s.center_id, s]))
-  return centers.map((c) => ({ ...c, assigned_count: byId.get(c.id)?.assigned_count ?? 0, completed_count: byId.get(c.id)?.completed_count ?? 0 }))
+  const byId = new Map(stats.map(({ center_id, ...counts }) => [center_id, counts]))
+  return centers.map((c) => ({ ...c, ...byId.get(c.id) }))
 }
 
 export function listPurchases(): Promise<PurchaseRow[]> {
@@ -45,14 +45,14 @@ export type PurchaseDetail = {
   application: Record<string, string | boolean | null> | null
   sensitive: { medication_diagnosis: string | null; result_file_url: string | null; extra: AnswerItem[] } | null
   marketing: { referral_source: string | null } | null
-  // 서랍에서 낸 신청서의 템플릿·판과 원장 칸에 연결되지 않은 답 (서랍 B2)
-  answers: { template_id: string; template_name: string; template_version: number; extra: AnswerItem[] } | null
+  // 서랍에서 낸 신청서의 템플릿·판, 원장 칸에 연결되지 않은 답(서랍 B2), 고객이 고른 가능한 때
+  answers: { template_id: string; template_name: string; template_version: number; extra: AnswerItem[]; availability: LedgerAvailability | null } | null
   naver: NaverOrderInfo | null
   orderer: NaverOrdererMasked | null
   // 관리자가 아니면 DB가 0행을 돌려준다
   settlement: NaverSettlement | null
   sessions: SessionDetail[]
-  events: SessionEvent[]
+  events: LoggedEvent[]
   notes: PurchaseNote[]
   // 구매자 아래 검사들(실시 상태·응시자·결과지)
   tests: PurchaseTest[]
@@ -72,8 +72,17 @@ export type SessionDetail = {
   version: number
 }
 
+// by_center: 그 센터 계정이 남긴 기록인지
+export type LoggedEvent = SessionEvent & { by_center: boolean }
 export type PurchaseNote = { id: number; body: string; author: string | null; created_at: string }
 export type AnswerItem = { id: string; label: string; value: string }
+
+// 어느 계정이 어느 센터 소속인지('계정|센터'). 상담 기록을 센터가 남겼는지 인싸이트가 남겼는지 가를 때 쓴다.
+// 그만둔 계정도 넣어야 예전 기록이 바뀌지 않는다
+async function listCenterMembers(): Promise<Set<string>> {
+  const rows = await run<{ user_id: string; center_id: string }[]>(supabase.from('center_members').select('user_id, center_id'))
+  return new Set(rows.map((m) => `${m.user_id}|${m.center_id}`))
+}
 
 // 구매 건 상세 페이지용. 민감정보·마케팅·주문자·정산은 표를 나눠 두고 따로 읽는다(볼 수 있는 사람이 다르다).
 export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDetail> {
@@ -91,15 +100,19 @@ export async function getPurchaseDetail(purchaseId: string): Promise<PurchaseDet
       .select('id, seq, status, center_id, scheduled_at, duration_min, method, assigned_at, version').eq('purchase_id', purchaseId).order('seq')),
     run<PurchaseNote[]>(supabase.from('purchase_notes').select('id, body, author, created_at').eq('purchase_id', purchaseId).order('created_at', { ascending: false })),
     run<PurchaseTest[]>(supabase.from('purchase_tests').select(PURCHASE_TEST_COLUMNS).eq('purchase_id', purchaseId).order('unit_no').order('created_at')),
-    run<{ template_id: string; template_version: number; extra: AnswerItem[]; form_templates: { name: string } } | null>(
-      supabase.from('application_answers').select('template_id, template_version, extra, form_templates(name)').eq('purchase_id', purchaseId).maybeSingle(),
+    run<{ template_id: string; template_version: number; extra: AnswerItem[]; availability: LedgerAvailability | null; form_templates: { name: string } } | null>(
+      supabase.from('application_answers').select('template_id, template_version, extra, availability, form_templates(name)').eq('purchase_id', purchaseId).maybeSingle(),
     ),
   ])
   const answers = answerRow
-    ? { template_id: answerRow.template_id, template_name: answerRow.form_templates.name, template_version: answerRow.template_version, extra: answerRow.extra }
+    ? { template_id: answerRow.template_id, template_name: answerRow.form_templates.name, template_version: answerRow.template_version, extra: answerRow.extra, availability: answerRow.availability }
     : null
-  const events = sessions.length === 0 ? [] : await run<SessionEvent[]>(supabase.from('session_events')
-    .select(SESSION_EVENT_COLUMNS).in('session_id', sessions.map((x) => x.id)).order('at', { ascending: false }).order('id', { ascending: false }))
+  const [log, members] = await Promise.all([
+    sessions.length === 0 ? [] : run<SessionEvent[]>(supabase.from('session_events')
+      .select(SESSION_EVENT_COLUMNS).in('session_id', sessions.map((x) => x.id)).order('at', { ascending: false }).order('id', { ascending: false })),
+    listCenterMembers(),
+  ])
+  const events = log.map((e) => ({ ...e, by_center: members.has(`${e.actor}|${e.to_center}`) }))
   const people = [...new Set([...events.map((e) => e.actor), ...notes.map((n) => n.author)].filter((x): x is string => !!x))]
   const profiles = people.length === 0 ? [] : await run<{ user_id: string; display_name: string }[]>(
     supabase.from('profiles').select('user_id, display_name').in('user_id', people),
@@ -153,6 +166,11 @@ export function updateSession(
   return run<number>(supabase.rpc('rpc_update_session', {
     p_session_id: sessionId, p_version: version, p_action: action, p_scheduled_at: scheduledAt, p_duration_min: duration, p_method: method, p_reason: reason,
   }))
+}
+
+// 요청을 보낸 뒤 센터에 남기는 말. 비우면 지운 것이 된다
+export function setCenterNote(sessionId: string, note: string): Promise<number> {
+  return run<number>(supabase.rpc('rpc_set_center_note', { p_session_id: sessionId, p_note: note }))
 }
 
 export function addPurchaseNote(purchaseId: string, body: string): Promise<number> {

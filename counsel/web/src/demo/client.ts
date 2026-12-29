@@ -4,7 +4,7 @@ import { Query, type Row, type Tables } from './query'
 import { RPC, RpcError } from './rpc'
 import type { DemoDb } from './store'
 
-// 실제 DB의 counsel.center_stats 보기와 같은 셈: 취소를 뺀 배정 건수, 상담 완료 건수
+// 실제 DB의 counsel.center_stats 보기와 같은 셈: 취소를 뺀 배정 건수, 상담 완료 건수, 진행 중(예약 요청과 확정) 건수
 const VIEWS: Record<string, (t: Tables) => Row[]> = {
   center_stats: (t) => (t.centers ?? []).map((c) => {
     const mine = (t.sessions ?? []).filter((s) => s.center_id === c.id)
@@ -12,6 +12,7 @@ const VIEWS: Record<string, (t: Tables) => Row[]> = {
       center_id: c.id,
       assigned_count: mine.filter((s) => s.status !== 'cancelled').length,
       completed_count: mine.filter((s) => s.status === 'completed').length,
+      open_count: mine.filter((s) => s.status === 'requested' || s.status === 'confirmed').length,
     }
   }),
 }

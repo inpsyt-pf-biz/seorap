@@ -4,6 +4,8 @@ import { assert, assertEquals } from '@std/assert'
 import { createClient } from '@supabase/supabase-js'
 import postgres from 'postgres'
 import { requestBlock } from '../core/purchases.ts'
+import { requestState, type RequestEvent, type RequestSession } from '../core/request.ts'
+import { SESSION_EVENT_COLUMNS } from '../core/sessions.ts'
 import { localEnv, localStatus, SEED_ACCOUNTS } from '../scripts/local.ts'
 
 const status = await localStatus()
@@ -270,6 +272,71 @@ Deno.test({
         assert(!JSON.stringify((await detail(two, s.id)).data).includes('맡을 상담사가 없어요'))
         assertEquals((await book(two, s.id)).error, null)
         assertEquals(code(await decline(two, s.id, '이유')), 'COUNSEL:INVALID_TRANSITION')
+      })
+
+      await t.step('맡기 어렵다고 한 센터에도 다시 요청할 수 있고, 그 센터는 앞의 이유와 전화 기록 없이 새 요청으로 받는다', async () => {
+        const s = await create()
+        await assign(manager, [s.id], A)
+        await missed(one, s.id)
+        assertEquals((await assign(manager, [s.id], A)).data, { assigned: 0, skipped: 1, blocked: [] })
+        assertEquals((await decline(one, s.id, '원하는 시간에 빈자리가 없어요')).error, null)
+        // 돌려보낸 상담은 진행 중인 건수에서 빠지고, 다시 요청하면 들어간다
+        const open = async () => (await manager.from('center_stats').select('open_count').eq('center_id', A).single()).data!.open_count as number
+        const before = await open()
+        assertEquals((await assign(manager, [s.id], A, '다음 주도 괜찮대요')).data, { assigned: 1, skipped: 0, blocked: [] })
+        assertEquals(await open(), before + 1)
+        const d = (await detail(one, s.id)).data
+        assertEquals([d.status, d.note, d.missed_calls, d.events.map((e: { kind: string }) => e.kind)], ['requested', '다음 주도 괜찮대요', 0, ['reassigned']])
+      })
+
+      await t.step('센터에 남긴 말: 인싸이트가 요청 뒤에 고치면 목록과 상세에 마지막 말만 보이고, 고르던 시간은 그대로 확정된다', async () => {
+        const s = await create()
+        const say = (who: typeof admin, note: string | null) => who.rpc('rpc_set_center_note', { p_session_id: s.id, p_note: note })
+        const notes = async () => [(await seen(one, s.id))!.note, (await detail(one, s.id)).data.note]
+        assertEquals(code(await say(manager, '아직')), 'COUNSEL:INVALID_TRANSITION')
+        await assign(manager, [s.id], A, '처음 말')
+        assertEquals(await notes(), ['처음 말', '처음 말'])
+        const version = await versionOf(s.id)
+        assertEquals((await say(manager, ' 고친 말 ')).error, null)
+        assertEquals([await notes(), await versionOf(s.id)], [['고친 말', '고친 말'], version])
+        assertEquals((await say(manager, ' ')).error, null)
+        assertEquals(await notes(), [null, null])
+        assertEquals([code(await say(one, '말')), code(await say(nobody, '말')), code(await say(manager, '가'.repeat(501)))], ['COUNSEL:FORBIDDEN', 'COUNSEL:FORBIDDEN', 'COUNSEL:INVALID_INPUT'])
+        assertEquals((await book(one, s.id, { p_version: version })).error, null)
+        assertEquals((await say(manager, '확정 뒤 말')).error, null)
+        assertEquals((await detail(one, s.id)).data.note, '확정 뒤 말')
+        // 다른 센터로 바꾸면 앞 센터에 남긴 말은 보이지 않는다
+        const moved = await create()
+        await assign(manager, [moved.id], A, '첫 센터에 한 말')
+        await assign(manager, [moved.id], B)
+        assertEquals((await detail(two, moved.id)).data.note, null)
+      })
+
+      await t.step('인싸이트 화면의 계산(core/request.ts)이 센터에 보내는 답과 같다', async () => {
+        const members = (await manager.from('center_members').select('user_id, center_id')).data!
+        const compare = async (who: typeof admin, id: string) => {
+          const s = (await manager.from('sessions').select('id, seq, status, center_id, scheduled_at').eq('id', id).single()).data as RequestSession
+          const events = (await manager.from('session_events').select(SESSION_EVENT_COLUMNS).eq('session_id', id)).data as unknown as (RequestEvent & { actor: string })[]
+          const r = requestState(s, events.map((e) => ({ ...e, by_center: members.some((m) => m.user_id === e.actor && m.center_id === e.to_center) })))
+          const d = (await detail(who, id)).data
+          assertEquals(r.note, d.note)
+          if (d.status === 'requested') assertEquals([r.missedCalls, r.missedAt, r.firstContact], [d.missed_calls, d.missed_at, d.first_contact])
+          return r
+        }
+        const s = await create()
+        await assign(manager, [s.id], A, '처음 말')
+        await missed(one, s.id)
+        await undo(one, s.id, (await missed(one, s.id)).data as number)
+        await manager.rpc('rpc_set_center_note', { p_session_id: s.id, p_note: '고친 말' })
+        assertEquals((await compare(one, s.id)).missedCalls, 1)
+        await assign(manager, [s.id], B)
+        assertEquals((await compare(two, s.id)).missedCalls, 0)
+        await missed(two, s.id)
+        await book(two, s.id)
+        assertEquals((await compare(two, s.id)).booked?.byCenter, true)
+        await hqUpdate(s.id, 'unable', null, '센터 휴무')
+        await assign(manager, [s.id], A)
+        assertEquals((await compare(one, s.id)).firstContact, false)
       })
 
       await t.step('예약 변경: 확정한 상담의 일시·길이·방식을 이유와 함께 바꾸고, 인싸이트에 바로 보인다. 규칙은 확정과 같다', async () => {

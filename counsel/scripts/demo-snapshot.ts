@@ -31,7 +31,7 @@ if (signIn.error) throw new Error(`관리자 로그인 실패: ${signIn.error.me
 
 // 화면이 읽는 표. 주문자는 화면에 열린 칸(가린 이름·연락처)만 읽는다
 const TABLES: [string, string][] = [
-  ['centers', '*'], ['profiles', '*'], ['center_counselors', '*'],
+  ['centers', '*'], ['profiles', '*'], ['center_counselors', '*'], ['center_members', 'user_id, center_id'],
   ['purchases', '*'], ['applications', '*'], ['application_sensitive', '*'], ['application_marketing', '*'],
   ['naver_product_orders', '*'], ['naver_orderers', 'purchase_id, name_masked, tel_masked, created_at, updated_at'], ['naver_settlements', '*'],
   ['sessions', '*'], ['session_events', '*'], ['purchase_notes', '*'], ['purchase_tests', '*'], ['application_inbox', '*'],
