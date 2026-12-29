@@ -172,7 +172,7 @@ export const copy = {
   'counsel.reauth': '개인정보 보호를 위해 다시 인증해 주세요. 받은 알림톡의 링크를 다시 눌러 주세요',
   'counsel.inLedger': '이미 접수된 신청서가 있어요. 문의해 주세요',
   'counsel.done.title': '상담 신청서를 제출했어요',
-  'counsel.done.body': '상담센터에서 1주 내 연락드릴 예정입니다.',
+  'counsel.done.body': '영업일 7일 안에 상담센터에서 전화드려요',
   'form.required': '필수',
   'form.optional': '선택',
   'form.agree': '동의합니다',
