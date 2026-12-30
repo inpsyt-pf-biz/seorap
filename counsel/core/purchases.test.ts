@@ -51,8 +51,8 @@ Deno.test('등록 입력 검사', () => {
 })
 
 Deno.test('연락처 표시', () => {
-  const r = { applications: app({ client_phone: '010-1234-5678' }), naver_orderers: null }
-  assertEquals(contactLabel(r), '010-1234-5678')
+  const r = { applications: app({ client_phone: '010-0000-5678' }), naver_orderers: null }
+  assertEquals(contactLabel(r), '010-0000-5678')
   assertEquals(contactLabel({ applications: null, naver_orderers: { name_masked: null, tel_masked: '010-****-5678' } }), '010-****-5678')
   assertEquals(contactLabel({ applications: null, naver_orderers: null }), null)
 })
