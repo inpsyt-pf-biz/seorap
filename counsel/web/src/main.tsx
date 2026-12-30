@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { Alert, Box, CssBaseline, ThemeProvider } from '@mui/material'
 import { t } from '@counsel-core/copy.ko.ts'
+import { routerBasename } from './shell/basename'
 import { isAllowedStackUrl } from './shell/localGuard'
 import { adminTheme } from './theme/admin'
 
@@ -23,7 +24,7 @@ if (!isAllowedStackUrl(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_C
       <ThemeProvider theme={adminTheme}>
         <CssBaseline />
         {/* 미리보기에서는 서랍 주소 아래 /admin 에 올라간다 (web/scripts/build-admin.mjs) */}
-        <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <BrowserRouter basename={routerBasename(import.meta.env.BASE_URL)}>
           <SessionProvider>
             <App />
           </SessionProvider>

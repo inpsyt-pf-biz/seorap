@@ -1,7 +1,7 @@
 // 상담 툴 화면에 보이는 문장은 모두 여기서만 꺼낸다. 서랍 core/copy.ko.ts 와 같은 t() 모양이라 나중에 합칠 수 있다.
 export const copy = {
   'app.title': '상담 예약·협력센터 관리',
-  'app.demoBanner': '로컬 시안 · 가짜 데이터만 넣어 주세요',
+  'app.demoBanner': '검수용 · 가짜 데이터만 넣어 주세요',
   'app.localOnly': '로컬 주소(127.0.0.1:56321)에서만 실행할 수 있어요. counsel/README.md 의 실행 순서를 확인해 주세요',
   'nav.centers': '협력센터 관리',
 
@@ -556,7 +556,7 @@ export const copy = {
   'application.none': '아직 신청서를 받지 않았어요',
 
   'import.title': '구글시트 가져오기',
-  'import.warning': '로컬 시안이에요. 실제 신청자 응답 파일은 올리지 마세요. 연습용 파일은 counsel/scripts/samples 에 있어요',
+  'import.warning': '검수용 화면이에요. 실제 신청자 응답 파일은 올리지 마세요. 연습용 파일은 counsel/scripts/samples 에 있어요',
   'import.type': '어느 신청서인가요?',
   'import.file': 'CSV 파일 고르기',
   'import.fileHelp': '구글시트에서 [파일] > [다운로드] > [쉼표로 구분된 값(.csv)]로 받은 파일',
