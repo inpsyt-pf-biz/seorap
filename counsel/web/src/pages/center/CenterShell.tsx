@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { AppBar, Box, Button, Link, List, ListItemButton, ListItemText, Stack, Toolbar, Typography } from '@mui/material'
 import ChecklistIcon from '@mui/icons-material/Checklist'
@@ -13,7 +13,7 @@ import { Sub } from '../../components/center/ui'
 import { getCenterHome, type CenterHome } from '../../lib/api'
 import { useSession } from '../../shell/session'
 import { adminLayout, adminSheet, tokens } from '../../theme/admin'
-import { useReadOnReturn, type CenterOutlet } from './centerHome'
+import { readOrder, useReadOnReturn, type CenterOutlet } from './centerHome'
 
 const MENU = [{ to: '/center', name: 'nav.todo', Icon: ChecklistIcon }, { to: '/center/list', name: 'nav.sessions', Icon: ListAltIcon }] as const
 
@@ -30,19 +30,20 @@ export default function CenterShell() {
   const [toast, setToast] = useState<{ message: string; key: number } | null>(null)
   const notify = useCallback((message: string) => setToast({ message, key: Date.now() }), [])
 
-  // 겹쳐 읽으면 마지막에 시작한 것만 쓴다. 늦게 온 옛 목록이 방금 확정하거나 돌려보낸 고객을 되살리지 않게
-  const turn = useRef(0)
-  const reload = useCallback(async () => {
-    const mine = ++turn.current
+  // 늦게 온 옛 목록이 방금 확정하거나 돌려보낸 고객을 되살리지 않게 차례를 본다
+  const [order] = useState(readOrder)
+  const reload = useCallback(async (fresh = false) => {
+    const mine = order.start(fresh)
     try {
       const next = await getCenterHome()
-      if (mine !== turn.current) return
+      if (order.late(mine)) return
+      order.show(mine)
       setHome(next)
       setError(null)
     } catch (e) {
-      if (mine === turn.current) setError(toCounselError(e))
+      if (order.last(mine)) setError(toCounselError(e))
     }
-  }, [])
+  }, [order])
   useReadOnReturn(reload)
   // 돌려보낸 요청은 목록을 다시 읽기 전에 바로 뺀다. 읽기가 실패해도 맡지 않을 고객에게 전화하지 않게
   const drop = useCallback((id: string) => setHome((h) => h && { ...h, sessions: h.sessions.filter((s) => s.id !== id) }), [])

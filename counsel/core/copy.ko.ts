@@ -890,6 +890,7 @@ export const copy = {
   'booking.reloadFailed': '새로 불러오지 못했어요. 잠시 후 다시 눌러 주세요',
   // 창을 연 채 새로 불러온 뒤. now 는 지금 상태, 센터, 일시
   'session.reloaded': '새로 불러왔어요. 지금 상태를 확인하고 다시 저장해 주세요: {now}',
+  'request.noteOther': '이 센터에는 이미 남긴 말이 있어요. 지금 저장하면 아래 말은 센터에 보이지 않아요.\n{note}',
   'session.reloadedNo': '새로 불러왔는데, 이제는 할 수 없는 일이에요. 적은 글이 필요하면 복사해 두세요. 지금 상태: {now}',
   'booking.doneNoReload': '예약은 확정됐어요. 내용을 불러오지 못했으니 새로 불러와 주세요',
   'visit.shared': '{method}, 인싸이트에 공유했어요',

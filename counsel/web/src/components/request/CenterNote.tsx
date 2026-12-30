@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material'
 import { t } from '@counsel-core/copy.ko.ts'
 import { isStale, toCounselError, type CounselError } from '@counsel-core/errors.ts'
 import { noticeText } from '@counsel-core/request.ts'
@@ -47,6 +47,7 @@ export function NoteDialog({ session, center, note, onClose, onDone, onReload }:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<CounselError | null>(null)
   const [reloaded, setReloaded] = useState(false)
+  const [opened] = useState(note)
   const allowed = takesCenterNote(session.status)
   const same = text.trim() === (note ?? '')
   const submit = async () => {
@@ -67,6 +68,8 @@ export function NoteDialog({ session, center, note, onClose, onDone, onReload }:
         <Stack spacing={2} sx={{ pt: 1 }}>
           <SaveError error={error} onReload={async () => { await onReload(); setError(null); setReloaded(true) }} />
           {reloaded && !error && <ReloadedNote session={session} center={center} allowed={allowed} />}
+          {/* 그사이 다른 담당자가 남긴 말을 모르고 덮지 않게 */}
+          {reloaded && !error && allowed && note && note !== opened && <Alert severity="warning" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{t('request.noteOther', { note })}</Alert>}
           <TextField autoFocus multiline minRows={3} label={t('request.noteField')} value={text} onChange={(e) => setText(e.target.value)}
             helperText={t(note ? 'request.noteReplace' : 'request.noteHelp')} slotProps={{ htmlInput: { maxLength: 500 } }} />
         </Stack>

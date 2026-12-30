@@ -61,12 +61,12 @@ export default function SessionActionDialog({ session, center, action, onClose, 
     }
   }
 
-  // 담당자가 고친 칸은 그대로 두고, 손대지 않은 칸만 새로 불러온 예약에 맞춘다
+  // 담당자가 고친 칸은 불러오는 사이에 고친 것까지 그대로 두고, 손대지 않은 칸만 새로 불러온 예약에 맞춘다
   const reload = async () => {
     const next = filled(await onReload(), action)
-    if (scheduledAt === first.at) setScheduledAt(next.at)
-    if (duration === first.duration) setDuration(next.duration)
-    if (method === first.method) setMethod(next.method)
+    setScheduledAt((v) => (v === first.at ? next.at : v))
+    setDuration((v) => (v === first.duration ? next.duration : v))
+    setMethod((v) => (v === first.method ? next.method : v))
     setError(null)
     setReloaded(true)
   }

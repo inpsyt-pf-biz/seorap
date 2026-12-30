@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { CounselError } from '@counsel-core/errors.ts'
 import { declineCenterSession, getCenterHome, getCenterSession, logMissedCall, rescheduleCenterSession, undoMissedCall, type CenterDetail } from '../../lib/api'
 import { address, booked, button, cell, comeBack, confirmed, detail, home, open, request, setupCenterApp, wished } from './testKit'
@@ -71,6 +71,19 @@ describe('맡기 어려워요', () => {
     fireEvent.click(button('인싸이트에 알리기'))
     await waitFor(() => expect(address()).toBe('/center'))
     expect(await screen.findByText('12월 29일(화), 지금 전화할 고객은 없어요')).toBeTruthy()
+    expect(screen.queryByText('김서연')).toBeNull()
+  })
+  it('보내기 전에 시작한 읽기가 늦게 와도 그 고객은 할 일에 되살아나지 않는다', async () => {
+    open('/center/sessions/r1')
+    fireEvent.click(await screen.findByRole('button', { name: '이번에는 맡기 어려워요' }))
+    await pick(['맡을 상담사가 없어요'])
+    let arrive = (_: ReturnType<typeof home>) => {}
+    vi.mocked(getCenterHome).mockReturnValueOnce(new Promise((r) => { arrive = r })).mockRejectedValue(new CounselError('generic', null))
+    comeBack()
+    fireEvent.click(button('인싸이트에 알리기'))
+    await waitFor(() => expect(address()).toBe('/center'))
+    await screen.findByText('12월 29일(화), 지금 전화할 고객은 없어요')
+    await act(async () => arrive(home()))
     expect(screen.queryByText('김서연')).toBeNull()
   })
   it('다른 이유는 적어야 보낼 수 있고, 적은 글이 그대로 간다', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { CounselError } from '@counsel-core/errors.ts'
 import { getCenterHome, getCenterSession, type CenterDetail } from '../../lib/api'
 import { request, booked, home, wished, confirmed, ctx, app, ready, open, address, comeBack, setupCenterApp } from './testKit'
@@ -132,6 +132,39 @@ describe('겹쳐 읽을 때', () => {
     await screen.findByText('12월 29일(화), 지금 전화할 고객은 없어요')
     await arrive(home())
     expect(screen.getByText('12월 29일(화), 지금 전화할 고객은 없어요')).toBeTruthy()
+  })
+  it('뒤에 시작한 읽기가 실패해도, 앞의 읽기가 받아 온 목록은 보인다', async () => {
+    open('/center')
+    await screen.findByText('12월 29일(화), 전화할 고객이 1명 있어요')
+    const { held, arrive } = late()
+    vi.mocked(getCenterHome).mockReturnValueOnce(held).mockRejectedValue(new CounselError('generic', null))
+    comeBack()
+    comeBack()
+    await screen.findByText('잠시 문제가 생겼어요. 잠시 후 다시 시도해 주세요')
+    await arrive(home({ sessions: [booked] }))
+    expect(screen.getByText('12월 29일(화), 지금 전화할 고객은 없어요')).toBeTruthy()
+    expect(screen.queryByText(/잠시 문제가 생겼어요/)).toBeNull()
+  })
+  it('상담을 처음 열 때도, 뒤에 시작한 읽기만 실패했으면 앞에서 받아 온 상담을 보인다', async () => {
+    const { held, arrive } = late()
+    vi.mocked(getCenterSession).mockReturnValueOnce(held).mockRejectedValue(new CounselError('generic', null))
+    open('/center/sessions/00000000-0000-4000-8000-000000000001')
+    await waitFor(() => expect(getCenterSession).toHaveBeenCalledTimes(1))
+    comeBack()
+    await screen.findByRole('button', { name: '새로 불러오기' })
+    await arrive(confirmed)
+    expect(screen.getByText('1월 6일(수) 오후 7시~8시 (1시간)')).toBeTruthy()
+  })
+  it('새로 불러오는 동안에는 단추를 또 누를 수 없다', async () => {
+    vi.mocked(getCenterSession).mockRejectedValueOnce(new CounselError('generic', null))
+    open('/center/sessions/00000000-0000-4000-8000-000000000001')
+    const again = await screen.findByRole<HTMLButtonElement>('button', { name: '새로 불러오기' })
+    const { held, arrive } = late()
+    vi.mocked(getCenterSession).mockReturnValueOnce(held)
+    fireEvent.click(again)
+    await waitFor(() => expect(again.disabled).toBe(true))
+    await arrive(confirmed)
+    expect(await screen.findByText('1월 6일(수) 오후 7시~8시 (1시간)')).toBeTruthy()
   })
   it('늦게 온 옛 상담이 바뀐 상담을 덮지 않는다', async () => {
     vi.mocked(getCenterSession).mockResolvedValue(confirmed)

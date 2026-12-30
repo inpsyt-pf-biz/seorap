@@ -193,9 +193,11 @@ describe('요청한 뒤', () => {
     vi.mocked(getPurchaseDetail).mockRejectedValueOnce(new CounselError('generic', null))
     fireEvent.click(button('새로 불러오기'))
     expect(await screen.findByText('새로 불러오지 못했어요. 잠시 후 다시 눌러 주세요')).toBeTruthy()
-    vi.mocked(getPurchaseDetail).mockResolvedValue(detail({ sessions: [session({ center_id: 'b', version: 4 })], events: [ev('reassigned', { to_center: 'b', to_status: 'requested' }), sent] }))
+    vi.mocked(getPurchaseDetail).mockResolvedValue(detail({ sessions: [session({ center_id: 'b', version: 4 })], events: [ev('reassigned', { to_center: 'b', to_status: 'requested', note: '보호자에게 먼저 전화해 주세요' }), sent] }))
     fireEvent.click(button('새로 불러오기'))
     expect(await screen.findByText('새로 불러왔어요. 지금 상태를 확인하고 다시 저장해 주세요: 예약 요청, 온담')).toBeTruthy()
+    // 다른 담당자가 온담에 먼저 남긴 말을 보여, 모르고 덮지 않게 한다
+    expect(within(screen.getByRole('dialog')).getByText(/이미 남긴 말이 있어요[^]*보호자에게 먼저 전화해 주세요/)).toBeTruthy()
     fireEvent.click(button('남기기'))
     await waitFor(() => expect(setCenterNote).toHaveBeenLastCalledWith('s1', 'b', '주차 안내도 부탁드려요'))
   })
@@ -244,6 +246,17 @@ describe('확정된 상담', () => {
     expect(dialog.getByLabelText<HTMLInputElement>('예약 일시').value).toBe('2027-01-08T19:00')
     fireEvent.click(dialog.getByRole('button', { name: '예약 변경' }))
     await waitFor(() => expect(updateSession).toHaveBeenLastCalledWith('s1', 4, 'reschedule', '2027-01-08T19:00:00+09:00', 120, 'offline', '고객 사정'))
+  })
+  it('새로 불러오는 사이에 고친 일시는 새 일정으로 되돌리지 않는다', async () => {
+    await open(booked('2027-01-06T10:00:00Z'))
+    const dialog = await change()
+    let arrive = (_: PurchaseDetail) => {}
+    vi.mocked(getPurchaseDetail).mockReturnValue(new Promise((r) => { arrive = r }))
+    fireEvent.click(dialog.getByRole('button', { name: '새로 불러오기' }))
+    fireEvent.change(dialog.getByLabelText('예약 일시'), { target: { value: '2027-01-10T15:00' } })
+    await act(async () => arrive(booked('2027-01-08T10:00:00Z')))
+    expect(await dialog.findByText(/^새로 불러왔어요/)).toBeTruthy()
+    expect(dialog.getByLabelText<HTMLInputElement>('예약 일시').value).toBe('2027-01-10T15:00')
   })
   it('새로 불러왔더니 할 수 없는 일이 됐으면 저장을 막고, 적은 글은 남겨 둔다', async () => {
     await open(booked('2027-01-06T10:00:00Z'))
