@@ -264,10 +264,6 @@ async function seedPurchases() {
 }
 
 const sql = postgres(status.dbUrl, { max: 1, onnotice: () => {} })
-// 빈 DB에 센터와 구매 건을 모두 이번에 넣었으면, 끝난 시각을 web/.demo/seeded-at.json 에 남긴다.
-// 체험판(scripts/demo-snapshot.ts)은 이 시각 뒤에 바뀐 데이터가 하나도 없을 때만 만든다(시드가 아닌 자료가 섞이지 않게).
-let centersSeeded = false
-let purchasesSeeded = false
 try {
   const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from counsel.centers`
   if (n > 0) {
@@ -288,7 +284,6 @@ try {
       }
     })
     console.log(`시드 완료: 계정 ${SEED_ACCOUNTS.length}개, 센터 ${CENTERS.length}곳`)
-    centersSeeded = true
   }
   // 이름표와 센터 공용 계정의 소속, 본사 대표 전화. 이미 자료가 있는 DB 에서도 빠진 것만 채운다
   await sql.begin(async (tx) => {
@@ -311,7 +306,6 @@ try {
   } else {
     await seedPurchases()
     console.log(`시드 완료: 구매 건 ${PURCHASES.length}건`)
-    purchasesSeeded = true
   }
   // 신청서 템플릿(서랍 B2): 현재 Google 신청서를 옮긴 템플릿 1개를 게시하고 서랍 시드 S2 의 관리코드에 연결한다
   const [{ f }] = await sql<{ f: number }[]>`select count(*)::int as f from counsel.form_templates`
@@ -328,12 +322,6 @@ try {
       await tx`select counsel.rpc_set_form_link(${SEED_MAIN_FORM_MANAGE_CODE}, ${mainId}, 'counsel_main', true, 'STS 커플상담(상담메인)')`
     })
     console.log(`시드 완료: 신청서 템플릿 2개 (관리코드 ${SEED_FORM_MANAGE_CODE} · ${SEED_MAIN_FORM_MANAGE_CODE})`)
-  }
-  if (centersSeeded && purchasesSeeded) {
-    const [{ at }] = await sql<{ at: string }[]>`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at`
-    const dir = new URL('../web/.demo/', import.meta.url)
-    await Deno.mkdir(dir, { recursive: true })
-    await Deno.writeTextFile(new URL('seeded-at.json', dir), JSON.stringify({ seededAt: at }))
   }
 } finally {
   await sql.end()
