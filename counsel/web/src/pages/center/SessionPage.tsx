@@ -43,14 +43,14 @@ function SessionLoader({ id }: { id: string }) {
     const mine = order.start(fresh)
     try {
       const next = await getCenterSession(id)
-      if (order.late(mine)) return seen.current
+      if (order.late(mine)) return order.passed(mine) && seen.current
       order.show(mine)
       setDetail(next)
       setError(null)
       seen.current = true
       return true
     } catch (e) {
-      if (order.late(mine)) return seen.current
+      if (order.late(mine)) return order.passed(mine) && seen.current
       const err = toCounselError(e)
       if (quiet && seen.current && err.code !== 'NOT_FOUND') return false
       // 연결이 끊긴 것이면 차례를 넘기지 않는다. 먼저 시작한 읽기가 뒤늦게 성공하면 그것을 보인다
@@ -90,12 +90,12 @@ function SessionLoader({ id }: { id: string }) {
   if (!detail) return <Loading />
   if (detail.status === 'requested') {
     return (
-      <BookingView key={round} session={detail} onConfirmed={() => finish('confirm')} onReload={() => void refresh()}
+      <BookingView key={round} session={detail} onConfirmed={() => finish('confirm')} onReload={refresh}
         onDeclined={() => { drop(id); void reload(true); notify(t('decline.done')); void navigate('/center', { replace: true }) }}
-        onCalled={async () => { await Promise.all([load({ quiet: true, fresh: true }), reload(true)]) }} />
+        onCalled={async () => { await Promise.all([load({ quiet: true }), reload()]) }} />
     )
   }
-  if (detail.status !== 'cancelled') return <VisitView key={round} session={detail} onChanged={() => finish('change')} onReload={() => void refresh()} />
+  if (detail.status !== 'cancelled') return <VisitView key={round} session={detail} onChanged={() => finish('change')} onReload={refresh} />
   return (
     <Stack useFlexGap spacing={2}>
       <PageHead name={detail.client_name} status={detail.status} seq={detail.seq} seqCount={detail.seq_count} />

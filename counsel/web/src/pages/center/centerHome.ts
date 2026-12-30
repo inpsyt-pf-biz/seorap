@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import type { CenterHome } from '../../lib/api'
 
 // 센터 틀(CenterShell)이 읽어 둔 센터 정보와 회차 목록. 할 일, 시간표, 상담 목록이 함께 쓴다. notify 는 화면을 옮겨도 남는 짧은 안내, drop 은 돌려보낸 요청을 목록에서 바로 빼는 것.
-// reload(true)는 저장한 뒤에 쓴다. 저장하기 전에 시작한 읽기는 늦게 와도 버린다
+// reload(true)는 예약을 확정하거나 바꾸거나 돌려보낸 뒤에 쓴다. 저장하기 전에 시작한 읽기는 늦게 와도 버린다
 export type CenterOutlet = { home: CenterHome; reload: (fresh?: boolean) => Promise<void>; drop: (id: string) => void; notify: (message: string) => void }
 export const useCenterHome = () => useOutletContext<CenterOutlet>()
 
@@ -11,14 +11,18 @@ export const useCenterHome = () => useOutletContext<CenterOutlet>()
 export function readOrder() {
   let turn = 0
   let shown = 0
+  // 이보다 먼저 시작한 읽기는 버린다
+  let floor = 0
   return {
     // fresh 로 시작하면 그 앞에 시작한 읽기를 모두 버린다
     start(fresh = false) {
       turn += 1
-      if (fresh) shown = turn
+      if (fresh) floor = turn
       return turn
     },
-    late: (mine: number) => mine < shown,
+    late: (mine: number) => mine < Math.max(shown, floor),
+    // 뒤에 시작한 읽기가 이미 화면에 보였는지
+    passed: (mine: number) => mine < shown,
     last: (mine: number) => mine === turn,
     show(mine: number) { shown = mine },
   }

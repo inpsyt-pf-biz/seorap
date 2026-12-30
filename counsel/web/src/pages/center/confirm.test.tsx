@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { CounselError } from '@counsel-core/errors.ts'
-import { confirmCenterSession, getCenterHome, getCenterSession, type CenterDetail } from '../../lib/api'
+import { confirmCenterSession, getCenterHome, getCenterSession, logMissedCall, type CenterDetail } from '../../lib/api'
 import { request, booked, home, detail, wished, confirmed, open, cell, submit, button, pickSeven, setupCenterApp } from './testKit'
 
 vi.mock('../../lib/api', async () => ({
@@ -44,6 +44,27 @@ describe('시간을 골라 확정하기', () => {
     fireEvent.click(button('새로 불러오기'))
     expect(await screen.findByText('예약을 확정했어요. 인싸이트에도 바로 공유됐어요')).toBeTruthy()
     expect(confirmCenterSession).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['받아 오면 확정된 상담을 보인다', true, '예약을 확정했어요. 인싸이트에도 바로 공유됐어요'],
+    ['실패하면 새로 불러오게 한다', false, '예약은 확정됐어요. 내용을 불러오지 못했으니 새로 불러와 주세요'],
+  ])('확정한 뒤 전화 기록이 늦게 끝나고 그 뒤의 읽기가 실패해도, 확정한 뒤의 읽기가 %s', async (_, arrives, message) => {
+    open('/center/sessions/0b8f1c2e-0000-4000-8000-000000000001')
+    await pickSeven()
+    let logged = (_: number) => {}
+    vi.mocked(logMissedCall).mockReturnValueOnce(new Promise((r) => { logged = r }))
+    fireEvent.click(button('안 받으셨어요'))
+    fireEvent.click(button('확정하기'))
+    let settle = () => {}
+    vi.mocked(getCenterSession).mockReturnValueOnce(new Promise((resolve, reject) => { settle = () => (arrives ? resolve(confirmed) : reject(new Error('network'))) })).mockRejectedValue(new Error('network'))
+    await submit()
+    await waitFor(() => expect(getCenterSession).toHaveBeenCalledTimes(2))
+    await act(async () => logged(71))
+    await waitFor(() => expect(getCenterSession).toHaveBeenCalledTimes(3))
+    await act(async () => settle())
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(screen.queryByText('시간을 골라 주세요')).toBeNull()
+    expect(screen.queryByRole('button', { name: '확정하기' })).toBeNull()
   })
   it('검사가 이미 열려 있으면 시작할 수 있다고 말하지 않고, 다 마쳤으면 검사 이야기를 하지 않는다', async () => {
     vi.mocked(getCenterSession).mockResolvedValue({ ...detail, tests_locked: false } as CenterDetail)
